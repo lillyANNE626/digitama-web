@@ -1,0 +1,343 @@
+// Pantalla de detalle (digivice): stats + acciones. HUD y botones son DOM real
+// (más liviano que dibujarlos a mano en canvas), el sprite se sigue pintando en canvas.
+(function () {
+  const SPRITE_BOTTOM = 54; // espacio para la fila de botones
+  const HUD_MARGIN = 6;     // separación entre el HUD y la cabeza del sprite
+  const BG_BOTTOM_CUT = 60; // recorta franja negra del asset original
+
+  // Escala para que la animación más alta de la especie entre entre el HUD y los botones.
+  // Sprites chicos: escala entera (pixel art nítido). Si no entra ni ×2, escala fraccional
+  // en pasos de ¼ de píxel físico, así el patrón de píxeles repetidos es regular.
+  function fitScale(frames, boxH) {
+    const maxH = Math.max(1, ...Object.entries(frames).filter(([k, v]) => k !== 'erase' && Array.isArray(v)).map(([, v]) => v).flat().map((f) => f.h));
+    const fit = boxH / maxH;
+    if (fit >= 2) return Math.floor(fit);
+    const dpr = window.devicePixelRatio || 1;
+    return Math.max(1 / dpr, Math.floor(fit * dpr * 4) / 4 / dpr);
+  }
+  const BUBBLE_MS = 1800;
+  const BARS = [
+    { key: 'hunger', icon: 'feed', label: 'Comida' },
+    { key: 'happiness', icon: 'heart', label: 'Felicidad' },
+    { key: 'energy', icon: 'energy', label: 'Energía' },
+    { key: 'hygiene', icon: 'drop', label: 'Higiene' }
+  ];
+  const BUTTONS = [
+    { action: 'feed', icon: 'feed', label: 'Comer', key: 'Digit1' },
+    { action: 'play', icon: 'play', label: 'Jugar', key: 'Digit2' },
+    { action: 'sleep', icon: 'sleep', label: 'Dormir', key: 'Digit3' },
+    { action: 'clean', icon: 'clean', label: 'Limpiar', key: 'Digit4' },
+    { action: 'medicine', icon: 'medicine', label: 'Medicina', key: 'Digit5' },
+    { action: 'pet', icon: 'pet', label: 'Acariciar', key: 'Digit6' }
+  ];
+  const OTHER_PET_MIN_PRIORITY = 4; // avisos de otras mascotas en el detalle: desde "se enfermó"
+  const ACTION_LOOPS = 2; // las animaciones de acción se repiten para que se lleguen a ver
+
+  function el(tag, id, parent) {
+    const e = document.createElement(tag);
+    if (id) e.id = id;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function levelFor(v) {
+    if (v >= 70) return 'ok';
+    if (v >= 40) return 'mid';
+    return 'low';
+  }
+
+  const displayName = (species) => window.Notices.displayName(species);
+
+  function formatAge(min) {
+    const h = Math.floor(min / 60);
+    if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
+    return `${h}h ${Math.floor(min % 60)}m`;
+  }
+
+  const screen = {
+    // Muestra la mascota elegida en la granja (farm.activePetId); las acciones se aplican sólo a ella.
+    async enter({ engine, farm, GS, Core, sim }) {
+      this.engine = engine; this.farm = farm; this.GS = GS; this.Core = Core; this.sim = sim;
+      this.state = GS.activePet(farm);
+      this.shownNotice = null;
+      const token = this.token = {};
+
+      const bg = await window.loadImage(new URL('../assets/backgrounds/detail_digivice.png', window.location.href).href);
+      if (this.token !== token) return;
+      this.bg = bg;
+      await this.loadSprite();
+      if (this.token !== token) return;
+
+      this.buildDom();
+      engine.requestRender();
+    },
+
+    exit() {
+      this.token = null;
+      [this.hud, this.buttons, this.bubble].forEach((e) => e && e.remove());
+      this.hud = this.buttons = this.bubble = this.bars = null;
+      clearTimeout(this.bubbleTimer);
+    },
+
+    async loadSprite() {
+      const token = this.token;
+      const { sheet, frames } = await window.loadSpeciesSprite(this.state.species);
+      if (this.token !== token) return;
+      this.sheet = sheet;
+      this.frames = frames;
+      this.scale = null; // se calcula en render, cuando el HUD ya está en el DOM
+      this.anim = window.createAnimator(frames, 'idle');
+    },
+
+    // HUD mínimo: nombre/etapa + estados + edad en una línea, y 4 barras finas con ícono.
+    buildDom() {
+      const hud = el('div', 'hud', document.body);
+      const status = el('div', 'status', hud);
+      this.statusName = el('span', 'status-name', status);
+      this.statusStage = el('span', 'status-stage', status);
+      this.statusTrait = el('span', 'status-trait', status);
+      this.statusFlags = el('span', 'status-flags', status);
+      this.statusAge = el('span', 'status-age', status);
+      // Progreso: vínculo (izquierda) y próxima evolución (derecha).
+      const prog = el('div', 'progress', hud);
+      this.bondEl = el('div', 'bond', prog);
+      this.bondEl.innerHTML = window.Icons.svg('heart', 10);
+      this.bondLevel = el('span', null, this.bondEl);
+      this.bondBar = el('span', null, Object.assign(el('div', null, this.bondEl), { className: 'bar' }));
+      this.evoEl = el('div', 'evo', prog);
+      el('span', null, this.evoEl).textContent = 'EVO';
+      this.evoBar = el('span', null, Object.assign(el('div', null, this.evoEl), { className: 'bar' }));
+      this.evoText = el('span', null, this.evoEl);
+      const stats = el('div', 'stats', hud);
+      hud.insertBefore(stats, prog);
+      this.bars = {};
+      BARS.forEach(({ key, icon, label }) => {
+        const stat = el('div', null, stats);
+        stat.className = 'stat';
+        stat.title = label;
+        stat.innerHTML = window.Icons.svg(icon, 14);
+        const bar = el('div', null, stat);
+        bar.className = 'bar';
+        this.bars[key] = el('span', null, bar);
+      });
+      this.hud = hud;
+      this.buttons = el('div', 'buttons', document.body);
+      this.bubble = el('div', 'bubble', document.body);
+      this.renderButtons();
+      this.updateHud();
+    },
+
+    renderButtons() {
+      if (!this.buttons) return;
+      this.buttons.innerHTML = '';
+      this.buttonEls = {};
+      this.shownDead = this.state.dead;
+      const mk = (icon, title, fn, text) => {
+        const b = el('button', null, this.buttons);
+        b.innerHTML = window.Icons.svg(icon, 18);
+        if (text) el('span', null, b).textContent = text;
+        b.title = title;
+        b.onclick = () => { fn(); if (!b.classList.contains('blocked')) this.sparkle(b); };
+        return b;
+      };
+      if (this.state.dead) {
+        mk('egg', 'Empezar de nuevo', () => this.restart(), 'Nueva partida');
+        return;
+      }
+      BUTTONS.forEach(({ action, icon, label, key }) => {
+        this.buttonEls[action] = mk(icon, `${label} (${key.slice(-1)})`, () => this.doAction(action));
+      });
+    },
+
+    sparkle(target) {
+      target.classList.remove('sparkle');
+      void target.offsetWidth;
+      target.classList.add('sparkle');
+    },
+
+    // Globo de diálogo junto a la cabeza del Digimon (la posición se ajusta en render).
+    toast(msg) {
+      if (!this.bubble || !msg) return;
+      this.bubble.textContent = msg;
+      this.bubble.classList.add('show');
+      clearTimeout(this.bubbleTimer);
+      this.bubbleTimer = setTimeout(() => this.bubble && this.bubble.classList.remove('show'), BUBBLE_MS);
+      this.engine.requestRender();
+    },
+
+    placeBubble(spriteX, spriteY, spriteW, hudBottom, width) {
+      const b = this.bubble;
+      if (!b || !b.classList.contains('show')) return;
+      const bw = b.offsetWidth, bh = b.offsetHeight;
+      const left = Math.max(4, Math.min(width - bw - 4, spriteX + spriteW / 2 + 16));
+      const top = Math.max(hudBottom + 4, spriteY + 8 - bh);
+      b.style.left = `${left}px`;
+      b.style.top = `${top}px`;
+    },
+
+    updateHud() {
+      if (!this.bars) return;
+      const s = this.state;
+      if (this.shownDead !== s.dead) this.renderButtons();
+
+      BARS.forEach(({ key }) => {
+        const v = Math.max(0, Math.min(100, s[key] ?? 0));
+        this.bars[key].style.width = `${v}%`;
+        this.bars[key].className = levelFor(v);
+      });
+
+      this.statusName.textContent = window.Notices.label(s, this.farm.pets);
+      this.statusStage.textContent = s.stage;
+      // Rasgo de personalidad: discreto, con la explicación en el tooltip.
+      const trait = window.PetBehavior.PERSONALITIES[s.personality];
+      this.statusTrait.textContent = trait ? trait.label : '';
+      this.statusTrait.title = trait ? `${trait.label}: ${trait.hint}` : '';
+      const flags = [];
+      if (s.dead) flags.push(['tomb']);
+      if (s.sleeping) flags.push(['zz']);
+      if (s.sick) flags.push(['sick']);
+      if (s.poop) flags.push(['poop', s.poop]);
+      if (Object.keys(s.calls || {}).length) flags.push(['call']);
+      if (s.careMistakes) flags.push(['mistake', s.careMistakes]);
+      this.statusFlags.innerHTML = flags.map(([icon, n]) => window.Icons.svg(icon, 12) + (n > 1 ? `<b>${n}</b>` : '')).join('');
+      const speed = this.sim.speed > 1 ? ` ×${this.sim.speed}` : '';
+      this.statusAge.textContent = formatAge(s.ageMinutes) + speed;
+      this.statusAge.title = `${s.weight}g · Generación ${s.generation}`;
+
+      const level = this.Core.bondLevel(s);
+      this.bondLevel.textContent = `Nv.${level}`;
+      this.bondBar.style.width = `${Math.round(this.Core.bondProgress(s) * 100)}%`;
+      this.bondEl.title = `Vínculo: ${s.bond || 0} puntos. Sube cuidándolo; responder un llamado a tiempo da extra.`;
+      const evo = this.Core.evolutionInfo(s);
+      this.evoEl.classList.toggle('final', !!evo.final);
+      this.evoBar.style.width = evo.final ? '100%' : `${Math.round(evo.progress * 100)}%`;
+      this.evoText.textContent = evo.final ? 'etapa final'
+        : evo.locked ? 'bloqueada'
+        : evo.minutesLeft > 0 ? formatAge(evo.minutesLeft) : '¡pronto!';
+      this.evoEl.title = evo.final ? 'Ya no evoluciona'
+        : `Evoluciona por edad. Cuántos errores de cuidado tenga en esta etapa decide en qué.`;
+
+      if (!s.dead) {
+        // Bloqueado = atenuado pero clickeable, para que el click muestre el motivo.
+        BUTTONS.forEach(({ action, label, key }) => {
+          const b = this.buttonEls[action];
+          const reason = this.Core.blockedReason(s, action);
+          b.classList.toggle('blocked', !!reason);
+          b.title = reason ? `${label}: ${reason}` : `${label} (${key.slice(-1)})`;
+        });
+        if (this.buttonEls.sleep.dataset.icon !== String(s.sleeping)) {
+          this.buttonEls.sleep.innerHTML = window.Icons.svg(s.sleeping ? 'wake' : 'sleep', 18);
+          this.buttonEls.sleep.dataset.icon = String(s.sleeping);
+        }
+        this.buttonEls.sleep.title = s.sleeping ? 'Despertar (3)' : 'Dormir (3)';
+      }
+    },
+
+    // Reproduce la animación pedida (o celebrate si la especie no la tiene) `times` veces,
+    // luego `then` o idle.
+    celebrate(name, times, then) {
+      if (!this.anim) return;
+      const anim = name && this.anim.has(name) ? name : 'celebrate';
+      if (this.anim.currentName === anim) this.anim.play('idle'); // reinicia si ya estaba sonando
+      this.anim.play(anim, { once: true, times: times || 1, onDone: then || (() => this.anim.play('idle')) });
+    },
+
+    doAction(name) {
+      const r = this.Core.act(this.state, name);
+      this.toast(r.ok ? r.msg : r.reason);
+      // Sonido sólo si la acción se hizo (comer, jugar, limpiar, acariciar: audio/audioManager.js).
+      if (r.ok && window.audioManager && window.AudioManager.SFX[name]) window.audioManager.play(name);
+      // La respuesta a una acción del jugador no la pisa un evento menor (popó, sueño) un segundo después.
+      this.shownNotice = { priority: 3, until: performance.now() + BUBBLE_MS };
+      if (r.anim) {
+        // Jugar alterna con "attack" en las especies que lo tienen (no se inventa ninguna animación).
+        const anim = r.anim === 'play' && this.anim.has('attack') && Math.random() < 0.5 ? 'attack' : r.anim;
+        const bondUp = (r.events || []).includes('bondUp');
+        this.celebrate(anim, ACTION_LOOPS, bondUp ? () => this.celebrate('celebrate', 2) : undefined);
+      }
+      this.updateHud();
+      this.GS.saveState(this.state);
+    },
+
+    async restart() {
+      this.GS.newGame(this.state);
+      await this.loadSprite();
+      this.renderButtons();
+      this.updateHud();
+      this.toast('¡Nació un nuevo Digimon!');
+    },
+
+    // Mismo criterio que la granja (ui/notices.js): un aviso a la vez, el más importante.
+    // Los de esta mascota se muestran como siempre; de las otras sólo los importantes
+    // (enfermó, error, evolución, muerte…) y con su nombre, para saber de quién son.
+    async onStateChange(byPet) {
+      byPet = byPet || {};
+      // Se eligió otra o se quitó esta desde el panel admin: pasa a mostrar la elegida.
+      const active = this.GS.activePet(this.farm);
+      if (active !== this.state) {
+        this.state = active;
+        this.shownNotice = null;
+        await this.loadSprite();
+        this.renderButtons();
+      }
+      const events = byPet[this.state.id] || [];
+      this.updateHud();
+      const now = performance.now();
+      const others = {};
+      for (const id of Object.keys(byPet)) if (id !== this.state.id) others[id] = byPet[id];
+      const other = window.Notices.pickAcross(others, this.farm.pets);
+      const own = window.Notices.pick(events);
+      const show = own && (!other || own.priority >= other.notice.priority) ? { n: own, text: own.text(this.state) }
+        : other && other.notice.priority >= OTHER_PET_MIN_PRIORITY ? { n: other.notice, text: `${window.Notices.label(other.pet, this.farm.pets)}: ${other.notice.text(other.pet)}` }
+        : null;
+      if (show && window.Notices.canReplace(this.shownNotice, show.n, now)) {
+        this.shownNotice = Object.assign({}, show.n, { until: now + BUBBLE_MS });
+        this.toast(show.text);
+      }
+      if (events.includes('evolved')) await this.loadSprite();
+      if (own && own.anim) this.celebrate(own.anim, 2);
+    },
+
+    onPointerDown() { this.engine.setScreen('farm'); },
+
+    onKeyDown(e) {
+      if (e.code === 'Escape') { this.engine.setScreen('farm'); return; }
+      const btn = BUTTONS.find((b) => b.key === e.code);
+      if (btn && !this.state.dead) this.doAction(btn.action);
+    },
+
+    render(ctx, { width, height, now }) {
+      if (this.bg) {
+        const cropH = Math.max(1, this.bg.height - BG_BOTTOM_CUT);
+        const s = Math.max(width / this.bg.width, height / cropH);
+        const dw = this.bg.width * s, dh = cropH * s;
+        ctx.drawImage(this.bg, 0, 0, this.bg.width, cropH, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      }
+      if (!this.sheet || !this.anim) return;
+      const { dead, sleeping } = this.state;
+      // Dormido: anima "sleep" si la especie lo tiene; si no, congela el frame y dibuja zz.
+      const sleepAnim = sleeping && this.anim.has('sleep');
+      if (sleepAnim && this.anim.currentName !== 'sleep') this.anim.play('sleep');
+      if (!sleeping && this.anim.currentName === 'sleep') this.anim.play('idle');
+      if (!dead && (!sleeping || sleepAnim)) this.anim.update(now);
+      const rect = this.anim.currentRect();
+      if (!rect) return;
+      // En coordenadas del canvas (la ventana tiene el marco alrededor).
+      const hudBottom = this.hud ? this.hud.getBoundingClientRect().bottom - ctx.canvas.getBoundingClientRect().top : 0;
+      if (!this.scale || this.scaleFor !== `${height}:${hudBottom}`) {
+        this.scale = fitScale(this.frames, height - SPRITE_BOTTOM - hudBottom - HUD_MARGIN);
+        this.scaleFor = `${height}:${hudBottom}`;
+      }
+      const w = rect.w * this.scale, h = rect.h * this.scale;
+      const x = Math.round((width - w) / 2), y = Math.round(height - h - SPRITE_BOTTOM);
+      ctx.save();
+      if (dead) { ctx.filter = 'grayscale(1)'; ctx.globalAlpha = 0.6; }
+      ctx.drawImage(this.sheet, rect.x, rect.y, rect.w, rect.h, x, y, w, h);
+      ctx.restore();
+      if (sleeping && !sleepAnim) window.Icons.draw(ctx, 'zz', Math.round(x + w / 2 + 20), y, 3);
+      this.placeBubble(x, y, w, hudBottom, width);
+    }
+  };
+
+  window.detailScreen = screen;
+})();

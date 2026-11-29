@@ -1,0 +1,110 @@
+html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;user-select:none;font-family:system-ui,Segoe UI,Arial,sans-serif;}
+body{background:transparent;}
+/* Marco DigiFarm: la ventana mide 400x400 y el juego ocupa el hueco de 360x360 en (20,20). */
+/* El borde del marco sirve para arrastrar la ventana; el interior no. */
+html{-webkit-app-region:drag;}
+body{position:absolute;left:20px;top:20px;width:360px;height:360px;overflow:hidden;-webkit-app-region:no-drag;}
+/* #titlebar arrastra la ventana desde arriba: los botones que caen encima tienen que recortarlo,
+   si no el click mueve la ventana en vez de apretarlos. */
+button,.no-drag{-webkit-app-region:no-drag;}
+#frame{position:fixed;left:0;top:0;width:400px;height:400px;pointer-events:none;z-index:2000;}
+/* Pantalla de detalle: HUD mínimo, íconos pixel, colores del marco (navy, cian, rubí). */
+:root{--ui-ink:#e8fbfb;--ui-cyan:#8bd4d6;--ui-navy:#101b2b;--ui-ruby:#ed325e;--ui-amber:#ffc857;--ui-ok:#5fe0c8;--ui-mono:ui-monospace,Consolas,"Cascadia Mono",monospace;}
+.px-icon{display:block;flex:none;image-rendering:pixelated;}
+#hud{position:absolute;top:6px;left:6px;right:42px;display:grid;gap:6px;padding:6px 8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:var(--ui-ink);font:11px var(--ui-mono);text-shadow:0 1px 0 #000a;pointer-events:none;}
+#status{display:flex;align-items:center;gap:6px;white-space:nowrap;}
+#status-name{font-weight:700;font-size:12px;letter-spacing:.5px;}
+#status-stage{color:var(--ui-cyan);font-size:10px;text-transform:uppercase;letter-spacing:1px;}
+/* Ajustes: mundo (v1.6) */
+.world-set{margin-top:8px;display:grid;gap:5px;color:#fff;font:12px system-ui;}
+.world-set label{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.world-set select{font:11px system-ui;}
+.world-set input[type=range]{width:96px;}
+#world-time{color:var(--ui-cyan);font:11px var(--ui-mono);text-align:right;}
+#status-trait{color:var(--ui-ink);opacity:.6;font-size:10px;font-style:italic;pointer-events:auto;cursor:default;}
+#status-flags{display:flex;align-items:center;gap:3px;}
+#status-flags b{font-weight:700;font-size:10px;margin:0 2px 0 -1px;}
+#status-age{margin-left:auto;color:var(--ui-cyan);pointer-events:auto;cursor:default;}
+#stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.stat{display:flex;align-items:center;gap:5px;color:var(--ui-cyan);pointer-events:auto;}
+.bar{flex:1;height:4px;background:#ffffff1f;border-radius:2px;overflow:hidden;}
+.bar>span{display:block;height:100%;transition:width .3s;}
+.bar>.ok{background:var(--ui-ok);}
+.bar>.mid{background:var(--ui-amber);}
+.bar>.low{background:var(--ui-ruby);}
+#progress{display:flex;align-items:center;gap:14px;font-size:9px;letter-spacing:.5px;}
+#bond,#evo{display:flex;align-items:center;gap:5px;flex:1;pointer-events:auto;cursor:default;}
+#bond{color:#ff8ea9;}
+#evo{color:var(--ui-cyan);}
+#bond .bar>span{background:#ff8ea9;}
+#evo .bar>span{background:var(--ui-cyan);}
+#evo.final{opacity:.55;}
+#buttons{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:0;padding:2px 4px;background:#101b2b99;border-radius:12px;}
+#buttons button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:38px;min-height:38px;padding:9px;background:transparent;color:var(--ui-ink);border-radius:8px;filter:drop-shadow(0 1px 0 #000c);font:11px var(--ui-mono);}
+#buttons button:hover{background:#8bd4d626;color:#fff;}
+/* Ajustes: por encima del canvas (antes quedaba tapado y no se podía clickear). */
+#btn-settings{z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:var(--ui-cyan);}
+#btn-settings:hover{background:#1b2c44;color:#fff;}
+#panel{z-index:10;}
+/* Granja: seguir a la mascota con la cámara (se apaga al arrastrar el fondo). */
+#follow-btn{position:absolute;top:6px;left:6px;z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:#8bd4d699;}
+#follow-btn:hover{background:#1b2c44;color:#fff;}
+/* Granja: agregar un Digimon (máximo 3). */
+#add-pet-btn{position:absolute;top:6px;left:42px;z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:var(--ui-cyan);}
+#add-pet-btn:hover{background:#1b2c44;color:#fff;}
+#follow-btn.on{color:var(--ui-cyan);border-color:var(--ui-cyan);}
+/* Cámara automática (sin input un rato): borde punteado que respira. */
+#follow-btn.auto{color:var(--ui-cyan);border:1px dashed var(--ui-cyan);animation:idlecam 2.4s ease-in-out infinite;}
+@keyframes idlecam{50%{border-color:#8bd4d633;}}
+#bubble{position:absolute;max-width:170px;padding:4px 8px;border:1px solid var(--ui-cyan);border-radius:8px;background:#101b2bea;color:var(--ui-ink);font:11px var(--ui-mono);opacity:0;transition:opacity .15s;pointer-events:none;z-index:5;}
+#bubble.show{opacity:1;}
+#bubble::after{content:"";position:absolute;left:-6px;bottom:6px;border:5px solid transparent;border-right-color:var(--ui-cyan);border-left:0;}
+button{border:none;border-radius:10px;padding:6px 10px;color:#fff;background:#ffffff22;cursor:pointer;position:relative;}
+button:hover{background:#ffffff3a;}
+button:disabled{opacity:.35;cursor:default;}
+button.blocked{opacity:.4;cursor:help;}
+button.sparkle::after{
+  content:"";position:absolute;inset:-4px;border-radius:14px;
+  background:radial-gradient(circle,#fff 0%,transparent 70%);
+  opacity:0;animation:sparkle-burst .3s ease-out;pointer-events:none;
+}
+@keyframes sparkle-burst{
+  0%{opacity:.9;transform:scale(.6);}
+  100%{opacity:0;transform:scale(1.4);}
+}
+canvas{display:block;}
+#game-canvas{width:100%;height:100%;position:absolute;top:0;left:0;}
+#admin-panel{position:absolute;top:30px;left:6px;right:6px;bottom:6px;z-index:1000;overflow-y:auto;padding:8px;border-radius:10px;background:rgba(12,14,22,.92);border:1px solid #ffffff2a;color:#fff;font-size:11px;-webkit-app-region:no-drag;}
+#admin-panel[hidden]{display:none;}
+#admin-panel button{padding:3px 7px;font-size:11px;border-radius:6px;}
+#admin-panel button.adm-on{background:#3b82f6;}
+#admin-panel select{flex:1;min-width:0;font-size:11px;background:#222;color:#fff;border:1px solid #fff3;border-radius:6px;}
+#admin-panel input[type=range]{flex:1;min-width:0;}
+.adm-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;}
+.adm-section{border-top:1px solid #ffffff1f;padding:6px 0;}
+.adm-title{font-weight:600;opacity:.7;margin-bottom:4px;}
+.adm-row{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:3px 0;}
+.adm-label{width:58px;opacity:.8;}
+.adm-val{min-width:44px;font-variant-numeric:tabular-nums;}
+.adm-hint{opacity:.6;}
+/* Partida y Acerca de (v1.8), en el panel de ajustes. */
+#panel{max-height:300px;overflow-y:auto;width:200px;}
+.save-row{display:flex;gap:6px;}
+.save-row button,#btn-restore{flex:1;padding:4px 6px;font:11px system-ui;border-radius:6px;}
+#btn-restore{margin-top:2px;}
+#save-msg{min-height:0;color:var(--ui-cyan);font:10px var(--ui-mono);white-space:normal;}
+#save-msg.err{color:#ff8ea9;}
+.about-set{border-top:1px solid #ffffff1f;padding-top:6px;}
+#about-title{font-weight:600;}
+.about-credits{opacity:.7;font-size:10px;line-height:1.35;}
+#about-links{display:flex;flex-wrap:wrap;gap:6px;}
+#about-links a{color:var(--ui-cyan);font-size:11px;text-decoration:none;border:1px solid #8bd4d655;border-radius:6px;padding:2px 6px;}
+#about-links a:hover{color:#fff;border-color:var(--ui-cyan);}
+/* Versión web (v1.8, ver platform.js): la ventana de 400×400 centrada sobre fondo oscuro y escalada
+   para entrar en la pantalla. Sin arrastre de ventana ni controles de escritorio. */
+html.web{-webkit-app-region:no-drag;background:#0b1220;overflow:hidden;}
+html.web body{left:50%;top:50%;margin:0;transform:translate(-50%,-50%) scale(var(--stage-scale,1));overflow:visible;}
+html.web #frame{position:absolute;left:-20px;top:-20px;}
+html.web #titlebar{display:none;}
+html.web #game-canvas{touch-action:none;image-rendering:pixelated;}
+html.web .desktop-only{display:none !important;}

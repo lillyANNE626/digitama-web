@@ -1,0 +1,240 @@
+// Bootstrap: crea el canvas engine, registra pantallas, arranca en 'farm'.
+// La simulación (PetCore.tick) y el autosave viven en su propio timer,
+// independiente del loop de render, así sigue progresando aunque el render esté pausado.
+// Un solo timer para toda la granja: cada mascota se simula por separado y sus eventos
+// viajan a las pantallas como { [petId]: [eventos] }.
+(function () {
+  const GS = window.GameState;
+  const Core = window.PetCore;
+  const farm = GS.loadFarm();
+  const TICK_SECONDS = 5;
+  const SPEEDS = [1, 10, 60]; // Ctrl+Shift+S: acelerar el tiempo para probar
+  const sim = { speed: 1 };
+
+  // Reloj del mundo (luz y ambiente, ver world/worldClock.js). Independiente de `sim` y del timer
+  // de PetCore: no acelera edad ni necesidades. Sólo se guarda al crearse o cambiar de velocidad.
+  const WC = window.WorldClock;
+  const clock = WC.createClock(farm.world.clock);
+  if (!farm.world.clock) farm.world.clock = clock.serialize();
+  if (!WC.LIGHTING.includes(farm.world.lighting)) farm.world.lighting = 'auto';
+  const world = {
+    clock,
+    get lighting() { return farm.world.lighting; },
+    setSpeed(s) {
+      if (!clock.setSpeed(s)) return;
+      farm.world.clock = clock.serialize();
+      GS.saveFarm();
+    },
+    setLighting(l) {
+      if (!WC.LIGHTING.includes(l) || l === farm.world.lighting) return;
+      farm.world.lighting = l; // sólo presentación: el reloj sigue igual
+      GS.saveFarm();
+      engine.requestRender();
+    },
+    light: () => WC.lightFor(clock, farm.world.lighting)
+  };
+
+  // Audio (audio/audioManager.js): música de día/noche, efectos y ambiente de la cascada.
+  const audio = window.AudioManager.createAudio({
+    world: farm.world,
+    light: () => world.light(),
+    base: new URL('../assets/', window.location.href).href
+  });
+  window.audioManager = audio;      // pantallas (efectos) y pruebas
+  window.farmMusic = audio.music;   // pruebas
+
+  const canvas = document.getElementById('game-canvas');
+  const engine = window.createEngine(canvas);
+  engine.setContext({ farm, GS, Core, sim, world });
+
+  engine.registerScreen('farm', window.farmScreen);
+  engine.registerScreen('detail', window.detailScreen);
+
+  window.overlay && window.overlay.onPause && window.overlay.onPause((paused) => { engine.setPaused(paused); audio.setPaused(paused); });
+  // Evolución: un solo jingle por tanda de eventos (aunque evolucionen dos a la vez), venga del
+  // timer, de lo que pasó con la app cerrada o del panel admin.
+  engine.onNotify((handler, byPet) => {
+    if (handler === 'onStateChange' && byPet && Object.values(byPet).some((e) => Array.isArray(e) && e.includes('evolved'))) audio.play('evolve');
+  });
+
+  engine.setScreen('farm');
+  engine.start();
+
+  // Lo que pasó con la app cerrada (ej. evolucionó): se avisa en la granja apenas carga el sprite.
+  const offline = GS.takeOfflineEventsByPet();
+  for (const id of Object.keys(offline)) if (!offline[id].length) delete offline[id];
+  if (Object.keys(offline).length) setTimeout(() => engine.notify('onStateChange', offline), 1500);
+
+  setInterval(() => {
+    if (engine.isPaused()) return;
+    const byPet = Core.tickPets(farm.pets, TICK_SECONDS * sim.speed);
+    for (const [id, events] of Object.entries(byPet)) console.log(`[pet ${id}]`, events.join(', '));
+    if (Object.values(byPet).some((e) => e.includes('evolved') || e.includes('died'))) GS.saveFarm();
+    engine.notify('onStateChange', byPet);
+    if (window.adminPanel) window.adminPanel.refresh();
+  }, TICK_SECONDS * 1000);
+
+  // Herramientas de desarrollo (v1.8): en el sitio web publicado no existen (config.devTools false,
+  // y build:web no incluye el panel). En Electron y en dev:web siguen como siempre.
+  const devTools = !(window.APP_CONFIG && window.APP_CONFIG.devTools === false) && !!window.adminPanel;
+  window.addEventListener('keydown', (e) => {
+    if (devTools && e.ctrlKey && e.shiftKey && e.code === 'KeyS') {
+      sim.speed = SPEEDS[(SPEEDS.indexOf(sim.speed) + 1) % SPEEDS.length];
+      console.log('[pet] velocidad ×' + sim.speed);
+      engine.notify('onStateChange', {});
+    }
+  });
+
+  setInterval(() => GS.saveFarm(), 60000);
+  window.addEventListener('beforeunload', () => GS.saveFarm());
+
+  bindSettingsPanel();
+  bindSavePanel();
+  bindAbout();
+  const adminBtn = document.getElementById('btn-admin');
+  if (!devTools) { if (adminBtn) adminBtn.remove(); }
+  else {
+    window.adminPanel.init({ farm, engine, Core, GS, sim });
+    adminBtn.addEventListener('click', () => {
+      document.getElementById('panel').style.display = 'none';
+      bindWorldTime(false);
+      window.adminPanel.toggle();
+    });
+  }
+
+  // Hora del mundo en el panel de ajustes: sólo se actualiza mientras el panel está abierto.
+  const PHASE_LABEL = { dawn: 'amanecer', day: 'día', dusk: 'atardecer', night: 'noche' };
+  let worldTimeTimer = null;
+  function showWorldTime() {
+    const el = document.getElementById('world-time');
+    if (!el) return;
+    const h = clock.hour();
+    const manual = world.lighting !== 'auto' ? ` · luz: ${PHASE_LABEL[world.lighting]}` : '';
+    el.textContent = `${WC.format(h)} · ${PHASE_LABEL[WC.phaseAt(h)]}${manual}`;
+  }
+  function bindWorldTime(open) {
+    clearInterval(worldTimeTimer);
+    worldTimeTimer = null;
+    if (!open) return;
+    showWorldTime();
+    worldTimeTimer = setInterval(showWorldTime, 1000);
+  }
+
+  // Partida (v1.8): exportar descarga un JSON; importar lo valida, deja la actual como respaldo y
+  // recarga para jugar la importada. Un archivo inválido no toca nada.
+  function bindSavePanel() {
+    const msg = document.getElementById('save-msg');
+    const say = (text, err) => { if (msg) { msg.textContent = text; msg.classList.toggle('err', !!err); } };
+    const restoreBtn = document.getElementById('btn-restore');
+    if (restoreBtn) restoreBtn.hidden = !GS.importBackup();
+    const exp = document.getElementById('btn-export');
+    if (exp) exp.onclick = () => {
+      const blob = new Blob([GS.exportSave(farm)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `digitamagochi-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      say('Partida exportada.');
+    };
+    const input = document.getElementById('import-file');
+    const imp = document.getElementById('btn-import');
+    if (imp && input) {
+      imp.onclick = () => { input.value = ''; input.click(); };
+      input.onchange = async () => {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        let text;
+        try { text = await file.text(); } catch { say('No se pudo leer el archivo.', true); return; }
+        const check = GS.parseSave(text);
+        if (!check.ok) { say(check.error, true); return; }
+        if (!confirm(`¿Cargar esta partida (${check.pets.join(', ')})? La actual queda como respaldo.`)) return;
+        const r = GS.importSave(text);
+        if (!r.ok) { say(r.error, true); return; }
+        say('Partida importada. Recargando…');
+        setTimeout(() => window.location.reload(), 600);
+      };
+    }
+    if (restoreBtn) restoreBtn.onclick = () => {
+      const b = GS.importBackup();
+      if (!b || !confirm(`¿Volver a la partida anterior (${b.pets.join(', ')})? La actual queda como respaldo.`)) return;
+      const r = GS.restoreImportBackup();
+      if (!r.ok) { say(r.error, true); return; }
+      say('Partida anterior restaurada. Recargando…');
+      setTimeout(() => window.location.reload(), 600);
+    };
+  }
+
+  // Acerca de (v1.8): versión y los enlaces configurados en config.js (sólo https; los vacíos no se
+  // muestran). Se abren aparte: en el navegador, otra pestaña; en Electron, el navegador del sistema.
+  function bindAbout() {
+    const cfg = window.APP_CONFIG || {};
+    const title = document.getElementById('about-title');
+    if (title) title.textContent = `${cfg.name || 'DigitaMagochi'} v${cfg.version || ''}`;
+    const box = document.getElementById('about-links');
+    if (!box) return;
+    box.innerHTML = '';
+    const labels = { instagram: 'Instagram', kofi: 'Ko-fi', feedback: 'Opiniones' };
+    for (const [key, label] of Object.entries(labels)) {
+      const href = window.Platform.safeUrl(cfg.links && cfg.links[key]);
+      if (!href) continue;
+      const a = document.createElement('a');
+      a.href = href; a.textContent = label; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.dataset.link = key;
+      box.appendChild(a);
+    }
+    box.hidden = !box.children.length;
+  }
+  window.bindAbout = bindAbout; // pruebas: volver a armar los enlaces con otra configuración
+
+  function bindSettingsPanel() {
+    const panel = document.getElementById('panel');
+    const btn = document.getElementById('btn-settings');
+    const rng = document.getElementById('opacityRange');
+    if (btn) btn.innerHTML = window.Icons.svg('gear', 14);
+    if (btn && panel) {
+      btn.onclick = () => {
+        const open = panel.style.display === 'none' || !panel.style.display;
+        panel.style.display = open ? 'block' : 'none';
+        bindWorldTime(open);
+      };
+    }
+    // Mundo: velocidad e iluminación (se guardan con la granja).
+    const speedSel = document.getElementById('world-speed');
+    const lightSel = document.getElementById('world-light');
+    if (speedSel) { speedSel.value = String(clock.speed); speedSel.onchange = () => { world.setSpeed(Number(speedSel.value)); showWorldTime(); }; }
+    if (lightSel) { lightSel.value = world.lighting; lightSel.onchange = () => { world.setLighting(lightSel.value); showWorldTime(); audio.music.refresh(); }; }
+    // Audio: se aplica al mover el control y se guarda al soltarlo. Efectos: una muestra al soltar.
+    const p = audio.prefs();
+    const onBox = document.getElementById('audio-on');
+    if (onBox) {
+      onBox.checked = p.on;
+      onBox.onchange = () => { audio.set('on', onBox.checked); GS.saveFarm(); if (onBox.checked) audio.play('select'); };
+    }
+    for (const ch of window.AudioManager.CHANNELS) {
+      const r = document.getElementById('vol-' + ch);
+      if (!r) continue;
+      r.value = String(p[ch]);
+      r.oninput = () => audio.set(ch, Number(r.value));
+      r.onchange = () => { GS.saveFarm(); if (ch === 'sfx' || ch === 'master') audio.play('select'); };
+    }
+    (async () => {
+      try {
+        const prefs = window.overlay && window.overlay.getPrefs && await window.overlay.getPrefs();
+        if (prefs && typeof prefs.opacity === 'number' && rng) rng.value = String(prefs.opacity);
+      } catch {}
+    })();
+    if (rng) rng.oninput = () => window.overlay && window.overlay.setOpacity && window.overlay.setOpacity(parseFloat(rng.value));
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyO') {
+        const vals = [1.0, 0.85, 0.7];
+        const cur = parseFloat((rng && rng.value) || '1') || 1;
+        const idx = vals.indexOf(cur);
+        const next = vals[(idx + 1) % vals.length];
+        if (rng) rng.value = String(next);
+        window.overlay && window.overlay.setOpacity && window.overlay.setOpacity(next);
+      }
+    });
+  }
+})();

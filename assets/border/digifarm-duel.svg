@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="400" height="400" viewBox="0 0 400 400" role="img" aria-labelledby="title">
+  <title id="title">Marco DigiFarm con núcleo de cristal y circuitos de duelo</title>
+  <!-- Ventana transparente de 360 x 360 en (20,20). -->
+  <defs>
+    <linearGradient id="metal" x2=".32" y2="1">
+      <stop stop-color="#eef6ff"/><stop offset=".32" stop-color="#99b3c8"/>
+      <stop offset=".36" stop-color="#546d88"/><stop offset=".85" stop-color="#354561"/><stop offset="1" stop-color="#718aa4"/>
+    </linearGradient>
+    <linearGradient id="ruby" x2=".8" y2="1">
+      <stop stop-color="#ff9baf"/><stop offset=".4" stop-color="#ed325e"/><stop offset="1" stop-color="#830b38"/>
+    </linearGradient>
+    <g id="rail">
+      <path d="M2 30 15 17V71L10 76V139L4 145H2Z" fill="url(#metal)" stroke="#17233b"/>
+      <path d="M5 43 10 38V66L5 71Z" fill="url(#ruby)"/>
+      <path d="M5 83V128M8 80V122" fill="none" stroke="#26364e"/>
+      <path d="M7 152V200L12 205V259L7 264V317" fill="none" stroke="#63849f"/>
+      <path d="M11 153V185L14 188V200" fill="none" stroke="#65edea"/>
+      <circle cx="7" cy="152" r="2" fill="#92c3ce"/>
+      <path d="M2 335 15 322V377L5 387H2Z" fill="url(#metal)" stroke="#142135"/>
+      <path d="m5 351 6-6m-6 11 6-6m-6 11 6-6" stroke="#28394c" stroke-width="2"/>
+    </g>
+    <g id="wing">
+      <path d="M21 2H90L98 7H144L156 17H88L81 13H18L9 22V14Z" fill="url(#metal)" stroke="#253247"/>
+      <path d="M25 4H77L82 8H23L17 14Z" fill="url(#ruby)"/>
+      <path d="M98 10H138L143 14H102Z" fill="#17263b"/>
+      <path d="M108 12H133" stroke="#75f9ed"/>
+    </g>
+    <g id="foot">
+      <path d="M19 383H77L85 388H128L137 397H15L6 389Z" fill="url(#metal)" stroke="#132136"/>
+      <path d="M23 385H61L66 389H19Z" fill="#24334b"/>
+      <path d="M26 387H53" stroke="#8cf9eb"/>
+    </g>
+  </defs>
+  <path fill="#121e32" fill-rule="evenodd" d="M16 0H384L400 16V384L384 400H16L0 384V16ZM20 20V380H380V20Z"/>
+  <path d="M20 19H381V381H19V19Z" fill="none" stroke="#8bd4d6"/>
+  <use xlink:href="#rail"/><use xlink:href="#rail" transform="translate(400) scale(-1 1)"/>
+  <use xlink:href="#wing"/><use xlink:href="#wing" transform="translate(400) scale(-1 1)"/>
+  <path d="M145 3H255L241 16H159Z" fill="#304057" stroke="#839eb3"/>
+  <path d="M152 5H248L239 13H161Z" fill="#101d31"/>
+  <g fill="#70e9e0"><path d="m162 7 17 0 3 3h-17ZM238 7h-17l-3 3h17Z"/></g>
+  <path d="m188 7 12-5 12 5-12 10Z" fill="url(#ruby)" stroke="#ffc0c7"/>
+  <path d="m192 7 8-3 6 3h-8l2 7Z" fill="#ff8ea9"/>
+  <use xlink:href="#foot"/><use xlink:href="#foot" transform="translate(400) scale(-1 1)"/>
+  <path d="M122 383H278L263 398H137Z" fill="#26364c" stroke="#798da3"/>
+  <path d="M129 385H271L261 395H139Z" fill="#101b2b"/>
+  <text x="200" y="393.3" text-anchor="middle" font-family="monospace" font-size="8.5" font-weight="bold" letter-spacing="2" fill="#ceebed">DIGIFARM</text>
+  <path d="m140 387 5 5m1-5 5 5m103-5-5 5m11-5-5 5" stroke="#e84768" stroke-width="2"/>
+</svg>
