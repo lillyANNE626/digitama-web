@@ -15,13 +15,30 @@
 <meta name="description" content="DigitaMagochi: una granja de mascotas digitales en pixel art.">
 <title>DigitaMagochi</title>
 <link rel="icon" href="../icon.jpg">
+<meta name="theme-color" content="#0b1220">
 <link rel="stylesheet" href="./styles.css">
+<link rel="canonical" href="https://lillyanne626.github.io/digitama-web/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DigitaMagochi">
+<meta property="og:title" content="DigitaMagochi">
+<meta property="og:description" content="DigitaMagochi: hatch, raise and evolve Digimon in a living pixel-art farm. Free, in your browser.">
+<meta property="og:url" content="https://lillyanne626.github.io/digitama-web/">
+<meta property="og:image" content="https://lillyanne626.github.io/digitama-web/assets/share/og-image.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="DigitaMagochi: four Digimon in a pixel-art farm">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="es_ES">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="DigitaMagochi">
+<meta name="twitter:description" content="DigitaMagochi: hatch, raise and evolve Digimon in a living pixel-art farm. Free, in your browser.">
+<meta name="twitter:image" content="https://lillyanne626.github.io/digitama-web/assets/share/og-image.jpg">
 </head>
 <body>
 <div id="titlebar" style="-webkit-app-region:drag;position:absolute;top:0;left:0;right:0;height:28px;background:transparent"></div>
 
 <button id="btn-settings" class="no-drag" title="Ajustes" data-i18n-title="set.title" style="position:absolute;top:6px;right:6px;"></button>
-<div id="panel" class="no-drag" style="position:absolute;top:42px;right:8px;display:none;background:rgba(0,0,0,.35);border:1px solid #fff2;border-radius:10px;padding:8px">
+<div id="panel" class="no-drag" style="position:absolute;top:42px;right:8px;display:none;">
   <!-- Idioma (v1.9): ES | EN; se guarda en este navegador o app, no en la partida -->
   <div class="world-set lang-set">
     <label><span data-i18n="set.lang">Idioma</span>
@@ -31,7 +48,7 @@
     </label>
   </div>
   <!-- Opacidad de la ventana flotante: sólo en la app de escritorio -->
-  <label class="desktop-only" style="color:#fff;font:12px system-ui;"><span data-i18n="set.opacity">Opacidad</span>
+  <label class="desktop-only opacity-row"><span data-i18n="set.opacity">Opacidad</span>
     <input id="opacityRange" type="range" min="0.6" max="1" step="0.05" value="0.95">
   </label>
   <!-- Mundo (v1.6): velocidad del reloj ambiental e iluminación; no afectan los cuidados -->

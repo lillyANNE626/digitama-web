@@ -15,7 +15,7 @@
 
   const STRINGS = {
     es: {
-      'app.description': 'DigitaMagochi: una granja de mascotas digitales en pixel art.',
+      'app.description': 'DigitaMagochi: hacé nacer, cuidá y hacé evolucionar Digimon en una granja viva en pixel art. Gratis, en tu navegador.',
 
       // Ajustes
       'set.title': 'Ajustes',
@@ -176,7 +176,7 @@
     },
 
     en: {
-      'app.description': 'DigitaMagochi: a pixel-art farm of digital pets.',
+      'app.description': 'DigitaMagochi: hatch, raise and evolve Digimon in a living pixel-art farm. Free, in your browser.',
 
       'set.title': 'Settings',
       'set.lang': 'Language',

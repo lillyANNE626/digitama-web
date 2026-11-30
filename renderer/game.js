@@ -87,6 +87,10 @@
     }
   });
 
+  // (v1.9) Fondo de la web con el color del momento del día (ver updateBackdrop, más abajo).
+  updateBackdrop();
+  if (window.Platform.isWeb) setInterval(updateBackdrop, 5000);
+
   setInterval(() => GS.saveFarm(), 60000);
   window.addEventListener('beforeunload', () => GS.saveFarm());
 
@@ -113,6 +117,13 @@
     const h = clock.hour();
     const manual = world.lighting !== 'auto' ? ` · ${t('world.manualLight', { phase: t('phase.' + world.lighting) })}` : '';
     el.textContent = `${WC.format(h)} · ${t('phase.' + WC.phaseAt(h))}${manual}`;
+  }
+  // (v1.9) Fondo de la web: el brillo detrás del marco toma el color del momento del día (la luz
+  // elegida o, en automática, la hora del mundo). Ver html.web[data-phase] en styles.css.
+  function updateBackdrop() {
+    if (!window.Platform.isWeb) return;
+    const phase = world.lighting !== 'auto' ? world.lighting : WC.phaseAt(clock.hour());
+    if (document.documentElement.dataset.phase !== phase) document.documentElement.dataset.phase = phase;
   }
   function bindWorldTime(open) {
     clearInterval(worldTimeTimer);
@@ -243,10 +254,16 @@
     const btn = document.getElementById('btn-settings');
     const rng = document.getElementById('opacityRange');
     if (btn) btn.innerHTML = window.Icons.svg('gear', 14);
+    // (v1.9) Relleno de los deslizadores (--fill, ver styles.css): al moverlos y al abrir el panel,
+    // así también refleja valores puestos por código.
+    const ranges = panel ? [...panel.querySelectorAll('input[type=range]')] : [];
+    const fill = (r) => r.style.setProperty('--fill', `${((Number(r.value) - Number(r.min)) / ((Number(r.max) - Number(r.min)) || 1)) * 100}%`);
+    ranges.forEach((r) => r.addEventListener('input', () => fill(r)));
     if (btn && panel) {
       btn.onclick = () => {
         const open = panel.style.display === 'none' || !panel.style.display;
         panel.style.display = open ? 'block' : 'none';
+        if (open) ranges.forEach(fill);
         bindWorldTime(open);
       };
     }
@@ -254,7 +271,7 @@
     const speedSel = document.getElementById('world-speed');
     const lightSel = document.getElementById('world-light');
     if (speedSel) { speedSel.value = String(clock.speed); speedSel.onchange = () => { world.setSpeed(Number(speedSel.value)); showWorldTime(); }; }
-    if (lightSel) { lightSel.value = world.lighting; lightSel.onchange = () => { world.setLighting(lightSel.value); showWorldTime(); audio.music.refresh(); }; }
+    if (lightSel) { lightSel.value = world.lighting; lightSel.onchange = () => { world.setLighting(lightSel.value); showWorldTime(); audio.music.refresh(); updateBackdrop(); }; }
     // Audio: se aplica al mover el control y se guarda al soltarlo. Efectos: una muestra al soltar.
     const p = audio.prefs();
     const onBox = document.getElementById('audio-on');

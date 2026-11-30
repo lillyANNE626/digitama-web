@@ -15,12 +15,38 @@ button,.no-drag{-webkit-app-region:no-drag;}
 #status{display:flex;align-items:center;gap:6px;white-space:nowrap;}
 #status-name{font-weight:700;font-size:12px;letter-spacing:.5px;}
 #status-stage{color:var(--ui-cyan);font-size:10px;text-transform:uppercase;letter-spacing:1px;}
-/* Ajustes: mundo (v1.6) */
-.world-set{margin-top:8px;display:grid;gap:5px;color:#fff;font:12px system-ui;}
-.world-set label{display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.world-set select{font:11px system-ui;}
-.world-set input[type=range]{width:96px;}
+/* Panel de Ajustes (v1.9): mismo lenguaje que el HUD y el marco (navy, cian, mono). Controles
+   propios en vez de los del sistema: selectores con flecha pixel, deslizadores con relleno
+   (--fill, lo pone game.js), interruptor de sonido y scroll fino. Secciones separadas por una línea. */
+#panel{z-index:10;width:200px;max-height:300px;overflow-y:auto;padding:8px 10px 10px;box-sizing:border-box;
+  background:linear-gradient(180deg,#14233aF5,#0e1828F5);border:1px solid #8bd4d64d;border-radius:10px;
+  box-shadow:0 8px 24px #000a,inset 0 1px 0 #ffffff14;color:var(--ui-ink);
+  scrollbar-width:thin;scrollbar-color:#8bd4d655 transparent;animation:panel-in .14s ease-out;}
+@keyframes panel-in{from{opacity:0;transform:translateY(-4px);}}
+#panel::-webkit-scrollbar{width:6px;}
+#panel::-webkit-scrollbar-thumb{background:#8bd4d655;border-radius:3px;}
+#panel::-webkit-scrollbar-track{background:transparent;}
+.world-set,.opacity-row{margin-top:8px;display:grid;gap:6px;color:var(--ui-ink);font:12px system-ui;}
+.world-set+.world-set,.opacity-row+.world-set{border-top:1px solid #8bd4d61f;padding-top:8px;}
+.lang-set{margin-top:0;}
+.world-set label,.opacity-row{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.world-set>span,.save-set>span{color:var(--ui-cyan);font:600 10px var(--ui-mono);letter-spacing:1px;text-transform:uppercase;}
+#panel select{appearance:none;-webkit-appearance:none;max-width:118px;padding:3px 20px 3px 7px;font:11px system-ui;color:var(--ui-ink);cursor:pointer;
+  background:#0b1220 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='4' shape-rendering='crispEdges'%3E%3Cpath fill='%238bd4d6' d='M0 0h7v1H6v1H5v1H4v1H3V3H2V2H1V1H0z'/%3E%3C/svg%3E") no-repeat right 7px center;
+  border:1px solid #8bd4d655;border-radius:6px;}
+#panel select:hover{border-color:var(--ui-cyan);}
+#panel option{background:#101b2b;color:var(--ui-ink);}
+#panel input[type=range]{-webkit-appearance:none;appearance:none;width:96px;height:4px;margin:6px 0;border-radius:2px;cursor:pointer;
+  background:linear-gradient(90deg,var(--ui-cyan) var(--fill,50%),#ffffff1f var(--fill,50%));}
+#panel input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:10px;border-radius:2px;background:var(--ui-ink);border:2px solid #0b1220;box-shadow:0 0 0 1px var(--ui-cyan),0 0 6px #8bd4d680;}
+#panel input[type=range]::-moz-range-thumb{width:6px;height:6px;border-radius:2px;background:var(--ui-ink);border:2px solid #0b1220;box-shadow:0 0 0 1px var(--ui-cyan),0 0 6px #8bd4d680;}
+#panel input[type=range]:hover::-webkit-slider-thumb{background:#fff;}
+#panel input[type=checkbox]{-webkit-appearance:none;appearance:none;width:28px;height:14px;margin:0;border-radius:7px;cursor:pointer;
+  border:1px solid #8bd4d655;background:radial-gradient(circle at 6px 50%,#e8fbfb99 4px,transparent 4.5px),#ffffff14;transition:background-color .15s;}
+#panel input[type=checkbox]:checked{border-color:var(--ui-cyan);background:radial-gradient(circle at calc(100% - 6px) 50%,#0b1220 4px,transparent 4.5px),var(--ui-cyan);}
+#panel :focus-visible{outline:1px solid var(--ui-cyan);outline-offset:2px;}
 #world-time{color:var(--ui-cyan);font:11px var(--ui-mono);text-align:right;}
+@media (prefers-reduced-motion:reduce){#panel{animation:none;}}
 #status-trait{color:var(--ui-ink);opacity:.6;font-size:10px;font-style:italic;pointer-events:auto;cursor:default;}
 #status-flags{display:flex;align-items:center;gap:3px;}
 #status-flags b{font-weight:700;font-size:10px;margin:0 2px 0 -1px;}
@@ -45,7 +71,6 @@ button,.no-drag{-webkit-app-region:no-drag;}
 /* Ajustes: por encima del canvas (antes quedaba tapado y no se podía clickear). */
 #btn-settings{z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:var(--ui-cyan);}
 #btn-settings:hover{background:#1b2c44;color:#fff;}
-#panel{z-index:10;}
 /* Granja: seguir a la mascota con la cámara (se apaga al arrastrar el fondo). */
 #follow-btn{position:absolute;top:6px;left:6px;z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:#8bd4d699;}
 #follow-btn:hover{background:#1b2c44;color:#fff;}
@@ -88,16 +113,16 @@ canvas{display:block;}
 .adm-val{min-width:44px;font-variant-numeric:tabular-nums;}
 .adm-hint{opacity:.6;}
 /* Partida y Acerca de (v1.8), en el panel de ajustes. */
-#panel{max-height:300px;overflow-y:auto;width:200px;}
 .save-row{display:flex;gap:6px;}
-.save-row button,#btn-restore{flex:1;padding:4px 6px;font:11px system-ui;border-radius:6px;}
+.save-row button,#btn-restore{flex:1;padding:5px 6px;font:11px system-ui;border-radius:6px;background:#0b1220;border:1px solid #8bd4d655;color:var(--ui-ink);}
+.save-row button:hover,#btn-restore:hover{background:#1b2c44;border-color:var(--ui-cyan);color:#fff;}
 #btn-restore{margin-top:2px;}
 /* Idioma (v1.9): ES | EN, el activo resaltado. */
-.lang-set{margin-top:0;}
-.lang-switch{display:inline-flex;border:1px solid #ffffff33;border-radius:6px;overflow:hidden;}
-.lang-switch button{padding:2px 8px;font:600 10px var(--ui-mono, system-ui);border-radius:0;background:transparent;color:#ffffffaa;}
-.lang-switch button+button{border-left:1px solid #ffffff33;}
-.lang-switch button[aria-pressed="true"]{background:var(--ui-cyan, #8bd4d6);color:#0b1220;}
+.lang-switch{display:inline-flex;border:1px solid #8bd4d655;border-radius:6px;overflow:hidden;}
+.lang-switch button{padding:3px 9px;font:600 10px var(--ui-mono);border-radius:0;background:#0b1220;color:#e8fbfb99;}
+.lang-switch button:hover{background:#1b2c44;color:#fff;}
+.lang-switch button+button{border-left:1px solid #8bd4d655;}
+.lang-switch button[aria-pressed="true"]{background:var(--ui-cyan);color:#0b1220;}
 #save-msg{min-height:0;color:var(--ui-cyan);font:10px var(--ui-mono);white-space:normal;}
 #save-msg.err{color:#ff8ea9;}
 .about-set{border-top:1px solid #ffffff1f;padding-top:6px;}
@@ -109,6 +134,23 @@ canvas{display:block;}
 /* Versión web (v1.8, ver platform.js): la ventana de 400×400 centrada sobre fondo oscuro y escalada
    para entrar en la pantalla. Sin arrastre de ventana ni controles de escritorio. */
 html.web{-webkit-app-region:no-drag;background:#0b1220;overflow:hidden;}
+/* Fondo de la web (v1.9): degradado con viñeta, scanlines y una trama de puntos muy tenues, y un
+   brillo detrás del marco con el color del momento del día (data-phase, lo pone game.js con el reloj
+   del mundo o la luz elegida). Todo estático: sólo el color cambia, con una transición lenta. */
+@property --glow{syntax:'<color>';inherits:true;initial-value:#8bd4d647;}
+@property --rim{syntax:'<color>';inherits:true;initial-value:#8bd4d680;}
+html.web{--glow:#8bd4d647;--rim:#8bd4d680;transition:--glow 6s ease,--rim 6s ease;
+  background:
+    repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 3px),
+    radial-gradient(circle,#8bd4d614 1px,transparent 1.5px) 0 0/18px 18px,
+    radial-gradient(ellipse 55% 60% at 50% 47%,var(--glow),transparent 70%),
+    radial-gradient(ellipse at 50% 45%,#16243d 0%,#0b1220 55%,#04070d 100%) #0b1220;}
+html.web[data-phase=dawn]{--glow:#ff9e7a4d;--rim:#ffb38a85;}
+html.web[data-phase=day]{--glow:#8bd4d647;--rim:#8bd4d680;}
+html.web[data-phase=dusk]{--glow:#ff6b8a4d;--rim:#ff7d9a85;}
+html.web[data-phase=night]{--glow:#6a7bff52;--rim:#7d8cff85;}
+html.web #frame{filter:drop-shadow(0 12px 28px #000000b3) drop-shadow(0 0 22px var(--rim));}
+@media (prefers-reduced-motion:reduce){html.web{transition:none;}}
 /* El juego sube 15 px (la mitad de Platform.FOOTER) para dejar lugar al pie. */
 html.web body{left:50%;top:50%;margin:0;transform:translate(-50%,calc(-50% - 15px)) scale(var(--stage-scale,1));overflow:visible;}
 html.web #frame{position:absolute;left:-20px;top:-20px;}
