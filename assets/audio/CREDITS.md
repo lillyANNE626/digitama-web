@@ -3,6 +3,10 @@
 Los efectos y el ambiente que vienen en el repositorio son CC0 (dominio público). La música de
 fondo no viene en el repositorio: ver [bgm/README.md](bgm/README.md).
 
+La versión web publicada con `npm run build:web:bgm` incluye *File City (Day)* y *File City (Night)*
+del OST de Digimon World (© Bandai Namco), sin licencia de redistribución, por decisión de quien la
+publica.
+
 ## Efectos (`sfx/`)
 
 | Archivo | Evento | Autor | Origen | Licencia |

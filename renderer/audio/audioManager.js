@@ -22,14 +22,17 @@
   const DEFAULTS = { on: false, master: 0.8, bgm: 0.35, sfx: 0.5, ambient: 0.4 };
   const CHANNELS = ['master', 'bgm', 'sfx', 'ambient'];
   // Archivos en assets/audio (créditos y licencias en assets/audio/CREDITS.md).
+  // (v1.8) Ganancias niveladas por el pico de cada clip (RMS en ventanas de 50 ms): los cuidados y
+  // el encuentro quedan parejos (≈ -14 dB), elegir un poco más bajo, la evolución por encima
+  // (≈ -11 dB) y lo autónomo unos 8-10 dB por debajo de los cuidados.
   const SFX = {
     select: { src: 'audio/sfx/select_003.ogg', gain: 0.6 },
-    feed: { src: 'audio/sfx/confirmation_001.ogg', gain: 0.7 },
-    pet: { src: 'audio/sfx/glass_001.ogg', gain: 0.6 },
-    play: { src: 'audio/sfx/threeTone1.ogg', gain: 0.5 },
+    feed: { src: 'audio/sfx/confirmation_001.ogg', gain: 0.4 },
+    pet: { src: 'audio/sfx/glass_001.ogg', gain: 0.9 },
+    play: { src: 'audio/sfx/threeTone1.ogg', gain: 0.35 },
     clean: { src: 'audio/sfx/drop_002.ogg', gain: 0.7 },
-    social: { src: 'audio/sfx/twoTone1.ogg', gain: 0.45 },
-    evolve: { src: 'audio/sfx/powerUp1.ogg', gain: 0.55 },
+    social: { src: 'audio/sfx/twoTone1.ogg', gain: 0.4 },
+    evolve: { src: 'audio/sfx/powerUp1.ogg', gain: 0.8 },
     // (v1.7.1) Actividades de la granja (síntesis propia, tools/audio/make-sfx.py).
     waterSplash: { src: 'audio/sfx/water_splash.ogg', gain: 0.55 },
     ballBounce: { src: 'audio/sfx/ball_bounce.ogg', gain: 0.6 },
@@ -116,6 +119,9 @@
     amb.preload = 'auto';
     amb.volume = 0;
     amb.addEventListener('error', () => console.warn(`[audio] no se pudo cargar ${AMBIENT.src}: sin ambiente`), { once: true });
+    // Si el navegador bloqueó la reproducción automática al abrir, el primer click la habilita
+    // (igual que la música): sin esto la cascada quedaba muda hasta que se moviera la cámara.
+    window.addEventListener('pointerdown', () => applyAmbient(), { once: true, capture: true });
     const sources = fallSources();
     let near = 0, level = 0, timer = null;
     const target = () => (quiet() ? 0 : gain('ambient') * AMBIENT.gain * near);

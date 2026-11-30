@@ -35,6 +35,78 @@ function randomEgg(random) {
   return eggs[Math.floor((random ?? Math.random()) * eggs.length) % eggs.length];
 }
 
+// Huevo de cada especie: el de la línea que llega a ella siguiendo las ramas. Las que se alcanzan
+// desde más de una línea (Numemon) o desde ninguna (las del panel admin) no tienen línea.
+function eggOf(species) {
+  const rules = window.EVOLUTION_RULES;
+  const owner = {};
+  for (const egg of Object.keys(rules).filter((k) => rules[k].egg)) {
+    const seen = new Set([egg]);
+    const todo = [egg];
+    while (todo.length) {
+      for (const b of (rules[todo.pop()] || {}).branches || []) {
+        if (seen.has(b.to)) continue;
+        seen.add(b.to);
+        todo.push(b.to);
+      }
+    }
+    for (const sp of seen) owner[sp] = sp in owner ? null : egg;
+  }
+  return owner[species] || null;
+}
+
+// Huevo para una mascota que nace en `farm`: al azar, prefiriendo una línea que no tenga otra
+// de la granja (sin contar a `except`, la que renace). Si están todas, cualquiera.
+function freshEgg(farm, except) {
+  const rules = window.EVOLUTION_RULES;
+  const eggs = Object.keys(rules).filter((k) => rules[k].egg);
+  const used = new Set(((farm && farm.pets) || []).filter((p) => p !== except).map((p) => eggOf(p.species)));
+  const free = eggs.filter((e) => !used.has(e));
+  const pool = free.length ? free : eggs;
+  return pool[Math.floor(Math.random() * pool.length) % pool.length];
+}
+
+// Etapas de una línea en orden, siguiendo la primera rama (la de buen cuidado).
+function lineChain(egg) {
+  const rules = window.EVOLUTION_RULES;
+  const chain = [egg];
+  for (let r = rules[egg]; r && r.branches && r.branches[0] && !chain.includes(r.branches[0].to); r = rules[r.branches[0].to]) {
+    chain.push(r.branches[0].to);
+  }
+  return chain;
+}
+
+// Corrección de una sola vez (v1.8.1) para granjas que quedaron con líneas repetidas de antes de
+// freshEgg: la primera de cada línea se queda como está; las otras pasan a la misma etapa de una
+// línea libre, conservando edad, stats, errores y vínculo. Si no hay líneas libres, no cambia nada.
+// Corre una vez por granja (farm.linesChecked), así no deshace cambios hechos a mano después.
+function fixRepeatedLines(farm) {
+  if (farm.linesChecked) return [];
+  farm.linesChecked = true;
+  const rules = window.EVOLUTION_RULES;
+  const eggs = Object.keys(rules).filter((k) => rules[k].egg);
+  const used = new Set();
+  const repeated = [];
+  for (const pet of [...farm.pets].sort((a, b) => a.num - b.num)) {
+    const egg = eggOf(pet.species);
+    if (!egg) continue;
+    if (used.has(egg)) repeated.push(pet); else used.add(egg);
+  }
+  const changed = [];
+  for (const pet of repeated) {
+    const free = eggs.filter((e) => !used.has(e));
+    if (!free.length) break;
+    const egg = free[Math.floor(Math.random() * free.length) % free.length];
+    const to = lineChain(egg)[lineChain(eggOf(pet.species)).indexOf(pet.species)];
+    if (!to || !rules[to]) continue;
+    used.add(egg);
+    changed.push({ id: pet.id, from: pet.species, to });
+    pet.species = to;
+    pet.stage = rules[to].stage;
+  }
+  return changed;
+}
+
 const DEFAULT_STATE = (species = randomEgg()) => ({
   species,
   stage: window.EVOLUTION_RULES[species].stage,
@@ -102,7 +174,7 @@ function newPet(farm) {
   let num = farm.nextNum || 1;
   while (farm.pets.some((p) => p.id === `p${num}`)) num++;
   farm.nextNum = num + 1;
-  return Object.assign(DEFAULT_STATE(), { id: `p${num}`, num });
+  return Object.assign(DEFAULT_STATE(freshEgg(farm)), { id: `p${num}`, num });
 }
 
 // Ambiente compartido (v1.6): referencia del reloj del mundo y preferencias de luz, en
@@ -133,7 +205,7 @@ function normalizeWorld(w) {
 
 // Valida y completa una granja leída del guardado (ids únicos, máximo MAX_PETS, activa válida).
 function normalizeFarm(raw) {
-  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world) };
+  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true };
   for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_PETS)) {
     const pet = migrate(p);
     if (!pet.id || farm.pets.some((q) => q.id === pet.id)) pet.id = null;
@@ -201,6 +273,8 @@ function loadFarm() {
     farm = old ? farmFromSinglePet(old) : normalizeFarm({ pets: [] });
     loadFarm.migrated = old ? persistMigration(farm, oldRaw) : null;
   }
+  loadFarm.rerolled = fixRepeatedLines(farm);
+  if (loadFarm.rerolled.length) console.info('[state] líneas repetidas corregidas:', loadFarm.rerolled);
   // Lo que pasó con la app cerrada, por mascota (ej. evolucionó): se muestra al abrir (game.js).
   const delta = Date.now() - (farm.lastSaved || Date.now());
   loadFarm.offlineEvents = {};
@@ -362,8 +436,9 @@ function setPersonality(pet, trait) {
 // Conserva su identidad (con su rasgo) y su lugar en la granja.
 function newGame(s) {
   const keep = { id: s.id, num: s.num, generation: (s.generation || 1) + 1, farmX: s.farmX, farmY: s.farmY, farmZone: s.farmZone, evoLocked: s.evoLocked, personality: s.personality };
+  const egg = freshEgg(current && current.pets.includes(s) ? current : null, s);
   for (const k of Object.keys(s)) delete s[k];
-  Object.assign(s, DEFAULT_STATE(), keep);
+  Object.assign(s, DEFAULT_STATE(egg), keep);
   saveFarm();
 }
 
@@ -380,7 +455,7 @@ function saveState() { saveFarm(); }
 function takeOfflineEvents() { return [].concat(...Object.values(takeOfflineEventsByPet())); }
 
 window.GameState = {
-  MAX_PETS, PERSONALITIES, randomEgg, loadFarm, saveFarm, activePet, setActivePet, addPet, removePet, newGame, setPersonality, takeOfflineEventsByPet,
+  MAX_PETS, PERSONALITIES, randomEgg, eggOf, freshEgg, lineChain, fixRepeatedLines, loadFarm, saveFarm, activePet, setActivePet, addPet, removePet, newGame, setPersonality, takeOfflineEventsByPet,
   loadState, saveState, takeOfflineEvents, clamp, farm: () => current,
   exportSave, parseSave, importSave, importBackup, restoreImportBackup, SAVE_FORMAT, IMPORT_BACKUP_KEY
 };
