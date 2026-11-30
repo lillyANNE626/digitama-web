@@ -4,8 +4,8 @@
 // SDK, API, pagos ni recompensas: son enlaces comunes que se abren en el navegador.
 window.APP_CONFIG = {
   name: 'DigitaMagochi',
-  version: '1.8.0',
-  music: true,       // música de fondo; build:web la pone en false (la web no incluye el OST)
+  version: '1.9.0',
+  music: true,       // música de fondo (CC0, va también en la web); false: el juego no pide las pistas
   developer: 'Kumoware', // firma del desarrollador (Acerca de y, en la web, el pie bajo el marco)
   devTools: false,    // panel admin (Ctrl+Shift+A, botón en Ajustes) y Ctrl+Shift+S (acelerar el tiempo).
                      // build:web lo pone en false y además saca el panel del sitio publicado.

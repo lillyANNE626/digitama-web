@@ -40,6 +40,7 @@
   const HIT_ALPHA = 40; // un píxel del sprite cuenta para el click si es al menos así de opaco
   const rand = (a, b) => a + Math.random() * (b - a);
   const sfx = (name, opts) => window.audioManager && window.audioManager.play(name, opts); // audio/audioManager.js
+  const t = (k, p) => window.I18n.t(k, p); // textos en el idioma actual (i18n.js)
   const SFX_VIEW_MARGIN = 24; // px del mapa: un sonido autónomo se oye si su efecto está en cuadro (o casi)
 
   const ICON_PX = 2; // íconos pixel de 9x9 a 2px por celda = 18px
@@ -271,10 +272,7 @@
       if (!b) return;
       b.classList.toggle('auto', !!this.idleCamOn);
       const many = this.farm.pets.length > 1;
-      b.title = this.idleCamOn ? 'Cámara automática: mirando lo que pasa (tocá cualquier cosa para tomar el control)'
-        : !this.follow ? 'Seguir a la mascota elegida'
-        : many ? 'Siguiendo a la mascota elegida (click: la siguiente; arrastrá el fondo para mirar)'
-        : 'Siguiendo a la mascota (arrastrá el fondo para mirar)';
+      b.title = t(this.idleCamOn ? 'farm.followAuto' : !this.follow ? 'farm.followOff' : many ? 'farm.followMany' : 'farm.followOne');
     },
 
     // Sin seguir: sigue a la elegida. Siguiendo: pasa a la siguiente mascota (en ciclo) y la elige;
@@ -287,7 +285,7 @@
         this.GS.setActivePet(next.id, this.farm);
         this.GS.saveFarm(this.farm);
         sfx('select');
-        this.flashNotice(next.id, { icon: 'follow', text: `Siguiendo a ${window.Notices.label(next, pets)}`, priority: 6 });
+        this.flashNotice(next.id, { icon: 'follow', text: t('farm.following', { name: window.Notices.label(next, pets) }), priority: 6 });
         if (window.adminPanel) window.adminPanel.refresh();
         this.setFollow(true);
         return;
@@ -295,25 +293,31 @@
       this.setFollow(!this.follow);
     },
 
+    // Cambio de idioma (i18n.js): tooltips de los botones. Los avisos nuevos ya salen en el otro.
+    onLangChange() {
+      this.updateFollowBtn();
+      this.updateAddBtn();
+    },
+
     updateAddBtn() {
       if (!this.addBtn) return;
       const full = this.farm.pets.length >= this.GS.MAX_PETS;
       this.addBtn.classList.toggle('blocked', full);
-      this.addBtn.title = full ? `La granja ya tiene ${this.GS.MAX_PETS} Digimon` : 'Agregar un Digimon (nace de un huevo)';
+      this.addBtn.title = full ? t('farm.full', { max: this.GS.MAX_PETS }) : t('farm.add');
     },
 
     // Nueva mascota: un huevo (máximo MAX_PETS); queda elegida y la cámara va a buscarla.
     async addPet() {
       const pet = this.GS.addPet(this.farm);
       // Respuesta a un click: se muestra aunque haya otro aviso.
-      if (!pet) { this.flashNotice(null, { icon: 'egg', text: `Máximo ${this.GS.MAX_PETS} Digimon`, priority: 6 }); return; }
+      if (!pet) { this.flashNotice(null, { icon: 'egg', text: t('farm.max', { max: this.GS.MAX_PETS }), priority: 6 }); return; }
       this.GS.setActivePet(pet.id, this.farm);
       await this.syncViews();
       this.saveAgent(pet, this.views.get(pet.id).agent);
       this.GS.saveFarm(this.farm);
       this.updateAddBtn();
       this.setFollow(true);
-      this.flashNotice(pet.id, { icon: 'egg', text: '¡Nació un nuevo Digimon!', priority: 6 });
+      this.flashNotice(pet.id, { icon: 'egg', text: t('farm.newborn'), priority: 6 });
       if (window.adminPanel) window.adminPanel.refresh();
     },
 

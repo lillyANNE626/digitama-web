@@ -20,59 +20,67 @@
 <body>
 <div id="titlebar" style="-webkit-app-region:drag;position:absolute;top:0;left:0;right:0;height:28px;background:transparent"></div>
 
-<button id="btn-settings" class="no-drag" title="Ajustes" style="position:absolute;top:6px;right:6px;"></button>
+<button id="btn-settings" class="no-drag" title="Ajustes" data-i18n-title="set.title" style="position:absolute;top:6px;right:6px;"></button>
 <div id="panel" class="no-drag" style="position:absolute;top:42px;right:8px;display:none;background:rgba(0,0,0,.35);border:1px solid #fff2;border-radius:10px;padding:8px">
+  <!-- Idioma (v1.9): ES | EN; se guarda en este navegador o app, no en la partida -->
+  <div class="world-set lang-set">
+    <label><span data-i18n="set.lang">Idioma</span>
+      <span class="lang-switch" role="group" data-i18n-title="set.langTitle" title="Idioma de los textos">
+        <button type="button" data-lang="es" lang="es" aria-label="Español">ES</button><button type="button" data-lang="en" lang="en" aria-label="English">EN</button>
+      </span>
+    </label>
+  </div>
   <!-- Opacidad de la ventana flotante: sólo en la app de escritorio -->
-  <label class="desktop-only" style="color:#fff;font:12px system-ui;">Opacity
+  <label class="desktop-only" style="color:#fff;font:12px system-ui;"><span data-i18n="set.opacity">Opacidad</span>
     <input id="opacityRange" type="range" min="0.6" max="1" step="0.05" value="0.95">
   </label>
   <!-- Mundo (v1.6): velocidad del reloj ambiental e iluminación; no afectan los cuidados -->
   <div class="world-set">
-    <label>Mundo
-      <select id="world-speed" title="Duración de un día del mundo (sólo luz y ambiente)">
-        <option value="1">1× · día de 24 h</option>
-        <option value="4">4× · día de 6 h</option>
-        <option value="12">12× · día de 2 h</option>
-        <option value="72">72× · día de 20 min</option>
+    <label><span data-i18n="set.world">Mundo</span>
+      <select id="world-speed" data-i18n-title="set.worldSpeedTitle" title="Duración de un día del mundo (sólo luz y ambiente)">
+        <option value="1" data-i18n="set.speed1">1× · día de 24 h</option>
+        <option value="4" data-i18n="set.speed4">4× · día de 6 h</option>
+        <option value="12" data-i18n="set.speed12">12× · día de 2 h</option>
+        <option value="72" data-i18n="set.speed72">72× · día de 20 min</option>
       </select>
     </label>
-    <label>Luz
-      <select id="world-light" title="Automática sigue la hora del mundo; las demás sólo cambian lo que se ve">
-        <option value="auto">Automática</option>
-        <option value="dawn">Amanecer</option>
-        <option value="day">Día</option>
-        <option value="dusk">Atardecer</option>
-        <option value="night">Noche</option>
+    <label><span data-i18n="set.light">Luz</span>
+      <select id="world-light" data-i18n-title="set.lightTitle" title="Automática sigue la hora del mundo; las demás sólo cambian lo que se ve">
+        <option value="auto" data-i18n="set.light.auto">Automática</option>
+        <option value="dawn" data-i18n="set.light.dawn">Amanecer</option>
+        <option value="day" data-i18n="set.light.day">Día</option>
+        <option value="dusk" data-i18n="set.light.dusk">Atardecer</option>
+        <option value="night" data-i18n="set.light.night">Noche</option>
       </select>
     </label>
     <div id="world-time"></div>
   </div>
   <!-- Audio (v1.6.2): interruptor y volumen de cada canal; se guardan con la granja -->
   <div class="world-set audio-set">
-    <label>Sonido <input id="audio-on" type="checkbox" title="Activar o silenciar todo el audio (conserva los volúmenes)"></label>
-    <label>General <input id="vol-master" type="range" min="0" max="1" step="0.05"></label>
-    <label>Música <input id="vol-bgm" type="range" min="0" max="1" step="0.05" title="Música de fondo"></label>
-    <label>Efectos <input id="vol-sfx" type="range" min="0" max="1" step="0.05" title="Cuidados, elegir mascota, encuentros y evolución"></label>
-    <label>Ambiente <input id="vol-ambient" type="range" min="0" max="1" step="0.05" title="Cascadas: más fuerte con la cámara cerca"></label>
+    <label><span data-i18n="set.sound">Sonido</span> <input id="audio-on" type="checkbox" data-i18n-title="set.soundTitle" title="Activar o silenciar todo el audio (conserva los volúmenes)"></label>
+    <label><span data-i18n="set.master">General</span> <input id="vol-master" type="range" min="0" max="1" step="0.05"></label>
+    <label><span data-i18n="set.music">Música</span> <input id="vol-bgm" type="range" min="0" max="1" step="0.05" data-i18n-title="set.musicTitle" title="Música de fondo"></label>
+    <label><span data-i18n="set.sfx">Efectos</span> <input id="vol-sfx" type="range" min="0" max="1" step="0.05" data-i18n-title="set.sfxTitle" title="Cuidados, elegir mascota, encuentros y evolución"></label>
+    <label><span data-i18n="set.ambient">Ambiente</span> <input id="vol-ambient" type="range" min="0" max="1" step="0.05" data-i18n-title="set.ambientTitle" title="Cascadas: más fuerte con la cámara cerca"></label>
   </div>
   <!-- Partida (v1.8): exportar e importar un archivo JSON; la anterior queda como respaldo -->
   <div class="world-set save-set">
-    <span>Partida</span>
+    <span data-i18n="save.title">Partida</span>
     <div class="save-row">
-      <button id="btn-export" title="Descargar la partida como archivo JSON">Exportar</button>
-      <button id="btn-import" title="Cargar una partida desde un archivo JSON (la actual queda como respaldo)">Importar</button>
+      <button id="btn-export" data-i18n="save.export" data-i18n-title="save.exportTitle" title="Descargar la partida como archivo JSON">Exportar</button>
+      <button id="btn-import" data-i18n="save.import" data-i18n-title="save.importTitle" title="Cargar una partida desde un archivo JSON (la actual queda como respaldo)">Importar</button>
       <input id="import-file" type="file" accept=".json,application/json" hidden>
     </div>
-    <button id="btn-restore" hidden title="Volver a la partida que había antes de la última importación">Volver a la anterior</button>
+    <button id="btn-restore" hidden data-i18n="save.restore" data-i18n-title="save.restoreTitle" title="Volver a la partida que había antes de la última importación">Volver a la anterior</button>
     <div id="save-msg" role="status"></div>
   </div>
   <!-- Acerca de (v1.8): versión, créditos y enlaces opcionales (renderer/config.js) -->
   <div class="world-set about-set">
     <span id="about-title">DigitaMagochi</span>
     <div id="about-dev"></div>
-    <div class="about-credits">DigiTamaGochi is an unofficial, free-to-play fan project developed by Kumoware. Digimon and its related characters belong to their respective rights holders. This project is not affiliated with or endorsed by Bandai or Toei Animation.</div>
-    <div class="about-credits">Supporting the developer is entirely optional and does not unlock any game content or benefits.</div>
-    <div class="about-credits">Sound effects: Kenney (CC0) and original. See assets/audio/CREDITS.md.</div>
+    <div class="about-credits" data-i18n="about.disclaimer">DigiTamaGochi is an unofficial, free-to-play fan project developed by Kumoware. Digimon and its related characters belong to their respective rights holders. This project is not affiliated with or endorsed by Bandai or Toei Animation.</div>
+    <div class="about-credits" data-i18n="about.support">Supporting the developer is entirely optional and does not unlock any game content or benefits.</div>
+    <div class="about-credits" data-i18n="about.audio">Music: Juhani Junkala (CC0). Sound effects: Kenney (CC0) and original. See assets/audio/CREDITS.md.</div>
     <div id="about-links"></div>
   </div>
 </div>
@@ -83,6 +91,7 @@
 
 <!-- make sure these expose globals, no exports inside them -->
 <script src="./config.js"></script>
+<script src="./i18n.js"></script>
 <script src="./platform.js"></script>
 <script src="./rules.js"></script>
 <script src="./state.js"></script>

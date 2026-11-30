@@ -1,11 +1,17 @@
 # Audio: créditos y licencias
 
-Los efectos y el ambiente que vienen en el repositorio son CC0 (dominio público). La música de
-fondo no viene en el repositorio: ver [bgm/README.md](bgm/README.md).
+Todo el audio que viene en el repositorio es CC0 (dominio público): efectos, ambiente y música de
+fondo. Se puede redistribuir, y la versión web lo incluye.
 
-La versión web publicada con `npm run build:web:bgm` incluye *File City (Day)* y *File City (Night)*
-del OST de Digimon World (© Bandai Namco), sin licencia de redistribución, por decisión de quien la
-publica.
+## Música de fondo (`bgm/`)
+
+| Archivo | Cuándo suena | Pista | Autor | Origen | Licencia |
+|---|---|---|---|---|---|
+| `hometown.mp3` | De día | *Hometown* | Juhani Junkala | [JRPG Pack 2 Towns](https://opengameart.org/content/jrpg-pack-2-towns) ([archive.org](https://archive.org/details/JuhaniJunkala-JRPGpack2Town)) | CC0 1.0 |
+| `where-time-stands-still.mp3` | De noche | *Where Time Stands Still* | Juhani Junkala | [JRPG Pack 2 Towns](https://opengameart.org/content/jrpg-pack-2-towns) ([archive.org](https://archive.org/details/JuhaniJunkala-JRPGpack2Town)) | CC0 1.0 |
+
+Son los MP3 originales del paquete (`Town1 - Home Town.mp3` y `Town2 - Where Time Stands Still.mp3`),
+sin modificar, sólo renombrados. CC0 no exige atribución; se la damos igual.
 
 ## Efectos (`sfx/`)
 

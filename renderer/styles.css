@@ -92,6 +92,12 @@ canvas{display:block;}
 .save-row{display:flex;gap:6px;}
 .save-row button,#btn-restore{flex:1;padding:4px 6px;font:11px system-ui;border-radius:6px;}
 #btn-restore{margin-top:2px;}
+/* Idioma (v1.9): ES | EN, el activo resaltado. */
+.lang-set{margin-top:0;}
+.lang-switch{display:inline-flex;border:1px solid #ffffff33;border-radius:6px;overflow:hidden;}
+.lang-switch button{padding:2px 8px;font:600 10px var(--ui-mono, system-ui);border-radius:0;background:transparent;color:#ffffffaa;}
+.lang-switch button+button{border-left:1px solid #ffffff33;}
+.lang-switch button[aria-pressed="true"]{background:var(--ui-cyan, #8bd4d6);color:#0b1220;}
 #save-msg{min-height:0;color:var(--ui-cyan);font:10px var(--ui-mono);white-space:normal;}
 #save-msg.err{color:#ff8ea9;}
 .about-set{border-top:1px solid #ffffff1f;padding-top:6px;}

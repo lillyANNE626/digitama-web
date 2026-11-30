@@ -173,71 +173,74 @@
 
   // Acciones del jugador. check() devuelve el motivo de bloqueo o null.
   // anim: animación sugerida; la pantalla usa celebrate si la especie no la tiene.
+  // Los textos (motivo y msg) salen en el idioma actual (i18n.js); sin I18n (alguna prueba de
+  // node que no lo carga), la clave.
+  const tr = (k, p) => (window.I18n ? window.I18n.t(k, p) : k);
   const ACTIONS = {
     feed: {
-      check: (s) => (s.sleeping ? 'Está durmiendo' : null),
+      check: (s) => (s.sleeping ? tr('act.sleeping') : null),
       apply(s) {
         if (s.hunger >= 95) {
           s.weight += 2;
           s.happiness = clamp(s.happiness - 5);
           if (Math.random() < TUNING.overfeedSickChance) makeSick(s);
-          return { msg: 'Está lleno…' };
+          return { msg: tr('act.full') };
         }
         s.hunger = clamp(s.hunger + TUNING.feedHunger);
         s.weight += 1;
-        return { msg: '¡Ñam!', anim: 'eat' };
+        return { msg: tr('act.yum'), anim: 'eat' };
       }
     },
     play: {
-      check: (s) => (s.sleeping ? 'Está durmiendo'
-        : s.sick ? 'Está enfermo'
-        : s.energy < TUNING.playEnergyCost ? 'Está muy cansado, hazlo dormir' : null),
+      check: (s) => (s.sleeping ? tr('act.sleeping')
+        : s.sick ? tr('act.sick')
+        : s.energy < TUNING.playEnergyCost ? tr('act.tired') : null),
       apply(s) {
         s.happiness = clamp(s.happiness + 20);
         s.energy = clamp(s.energy - TUNING.playEnergyCost);
         s.hunger = clamp(s.hunger - 5);
         s.weight = Math.max(TUNING.minWeight, s.weight - 1);
-        return { msg: '¡Qué divertido!', anim: 'play' };
+        return { msg: tr('act.fun'), anim: 'play' };
       }
     },
     sleep: {
       check: () => null,
       apply(s) {
         s.sleeping = !s.sleeping;
-        return { msg: s.sleeping ? 'Buenas noches' : '¡Buen día!' };
+        return { msg: s.sleeping ? tr('act.goodNight') : tr('act.goodMorning') };
       }
     },
     clean: {
-      check: (s) => (s.sleeping ? 'Está durmiendo' : null),
+      check: (s) => (s.sleeping ? tr('act.sleeping') : null),
       apply(s) {
         s.poop = 0;
         s.hygiene = 100; // limpiar deja limpio (antes +50: con poca atención se enfermaba seguido)
-        return { msg: '¡Limpio!', anim: 'celebrate' };
+        return { msg: tr('act.clean'), anim: 'celebrate' };
       }
     },
     pet: {
-      check: (s) => (s.sleeping ? 'Está durmiendo' : null),
+      check: (s) => (s.sleeping ? tr('act.sleeping') : null),
       apply(s) {
         s.happiness = clamp(s.happiness + TUNING.petHappiness);
         return { msg: '♥', anim: 'pet' };
       }
     },
     medicine: {
-      check: (s) => (!s.sick ? 'No está enfermo' : null),
+      check: (s) => (!s.sick ? tr('act.notSick') : null),
       apply(s) {
         s.sick = false;
         s.sickMinutes = 0;
         s.happiness = clamp(s.happiness - 10);
-        return { msg: 'Se siente mejor', anim: 'celebrate' };
+        return { msg: tr('act.better'), anim: 'celebrate' };
       }
     }
   };
 
   function blockedReason(s, name) {
-    if (s.dead) return 'Ya no está…';
-    if (isEgg(s)) return 'Todavía no nació';
+    if (s.dead) return tr('act.gone');
+    if (isEgg(s)) return tr('act.egg');
     const a = ACTIONS[name];
-    if (!a) return `Acción desconocida: ${name}`;
+    if (!a) return tr('act.unknown', { name });
     return a.check(s);
   }
 
@@ -276,13 +279,13 @@
       else s.lastBondPetAt = s.ageMinutes;
     }
     const answered = before.calls.find((k) => (CALL_FIX[k] || []).includes(name) && !CALLS[k](s));
-    if (answered && pts) { pts += B.callAnswered; result.msg = '¡Llegaste a tiempo!'; }
+    if (answered && pts) { pts += B.callAnswered; result.msg = tr('act.onTime'); }
     if (!pts) return;
     const prev = bondLevel(s);
     s.bond = (s.bond || 0) + pts;
     if (bondLevel(s) > prev) {
       result.events.push('bondUp');
-      result.msg = `¡Vínculo nivel ${bondLevel(s)}!`;
+      result.msg = tr('notice.bondUp', { n: bondLevel(s) });
     }
   }
 

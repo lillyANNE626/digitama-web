@@ -311,37 +311,39 @@ function exportSave(farm) {
 
 // Valida un archivo importado sin tocar nada. Acepta lo que exporta exportSave, el contenido crudo
 // de dwdsFarm y el de dwdsPet (una mascota, v1.3). { ok: true, farm, pets } o { ok: false, error }.
+// Los mensajes de error salen en el idioma actual (i18n.js); sin I18n (pruebas de node), la clave.
+const saveError = (k, p) => (window.I18n ? window.I18n.t(k, p) : k);
 const NUMERIC = ["ageMinutes", "hunger", "happiness", "hygiene", "energy", "weight", "discipline", "careMistakes", "poop", "bond", "generation"];
 function parseSave(text) {
-  if (typeof text !== "string" || !text.trim()) return { ok: false, error: "El archivo está vacío." };
-  if (text.length > MAX_IMPORT_BYTES) return { ok: false, error: "El archivo es demasiado grande para ser una partida." };
+  if (typeof text !== "string" || !text.trim()) return { ok: false, error: saveError("save.err.empty") };
+  if (text.length > MAX_IMPORT_BYTES) return { ok: false, error: saveError("save.err.tooBig") };
   let data;
-  try { data = JSON.parse(text); } catch { return { ok: false, error: "No es un archivo JSON válido." }; }
-  if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "El archivo no contiene una partida." };
+  try { data = JSON.parse(text); } catch { return { ok: false, error: saveError("save.err.notJson") }; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: saveError("save.err.noSave") };
   let raw = data;
   if ("format" in data) {
-    if (data.format !== SAVE_FORMAT) return { ok: false, error: "No es una partida de DigitaMagochi." };
-    if (!(Number(data.formatVersion) >= 1)) return { ok: false, error: "La partida no indica su versión." };
-    if (data.formatVersion > SAVE_FORMAT_VERSION) return { ok: false, error: "La partida es de una versión más nueva del juego." };
+    if (data.format !== SAVE_FORMAT) return { ok: false, error: saveError("save.err.otherGame") };
+    if (!(Number(data.formatVersion) >= 1)) return { ok: false, error: saveError("save.err.noVersion") };
+    if (data.formatVersion > SAVE_FORMAT_VERSION) return { ok: false, error: saveError("save.err.newer") };
     raw = data.farm;
   }
-  if (!raw || typeof raw !== "object") return { ok: false, error: "El archivo no contiene una partida." };
+  if (!raw || typeof raw !== "object") return { ok: false, error: saveError("save.err.noSave") };
   let pets;
   if (Array.isArray(raw.pets)) pets = raw.pets;
   else if (typeof raw.species === "string") pets = [raw]; // dwdsPet (v1.3)
-  else return { ok: false, error: "El archivo no contiene mascotas." };
-  if (!pets.length) return { ok: false, error: "La partida no tiene mascotas." };
-  if (pets.length > MAX_PETS) return { ok: false, error: `La partida tiene más de ${MAX_PETS} mascotas.` };
+  else return { ok: false, error: saveError("save.err.noPetsInFile") };
+  if (!pets.length) return { ok: false, error: saveError("save.err.noPets") };
+  if (pets.length > MAX_PETS) return { ok: false, error: saveError("save.err.tooMany", { max: MAX_PETS }) };
   for (const [i, p] of pets.entries()) {
-    if (!p || typeof p !== "object" || Array.isArray(p)) return { ok: false, error: `La mascota ${i + 1} no es válida.` };
-    if (typeof p.species !== "string" || !p.species) return { ok: false, error: `La mascota ${i + 1} no tiene especie.` };
-    for (const k of NUMERIC) if (k in p && p[k] !== null && !Number.isFinite(p[k])) return { ok: false, error: `La mascota ${i + 1} tiene un valor inválido (${k}).` };
-    for (const k of ["id", "personality", "farmZone"]) if (k in p && p[k] !== null && typeof p[k] !== "string") return { ok: false, error: `La mascota ${i + 1} tiene un valor inválido (${k}).` };
+    if (!p || typeof p !== "object" || Array.isArray(p)) return { ok: false, error: saveError("save.err.badPet", { n: i + 1 }) };
+    if (typeof p.species !== "string" || !p.species) return { ok: false, error: saveError("save.err.noSpecies", { n: i + 1 }) };
+    for (const k of NUMERIC) if (k in p && p[k] !== null && !Number.isFinite(p[k])) return { ok: false, error: saveError("save.err.badValue", { n: i + 1, key: k }) };
+    for (const k of ["id", "personality", "farmZone"]) if (k in p && p[k] !== null && typeof p[k] !== "string") return { ok: false, error: saveError("save.err.badValue", { n: i + 1, key: k }) };
   }
   let farm;
   try {
     farm = Array.isArray(raw.pets) ? normalizeFarm(raw) : farmFromSinglePet(raw);
-  } catch { return { ok: false, error: "La partida tiene datos que no se pueden leer." }; }
+  } catch { return { ok: false, error: saveError("save.err.unreadable") }; }
   return { ok: true, farm, pets: farm.pets.map((p) => p.species) };
 }
 
@@ -363,7 +365,7 @@ function importSave(text) {
     if (localStorage.getItem(FARM_KEY) !== json) throw new Error("relectura distinta");
   } catch (e) {
     try { if (previous) localStorage.setItem(FARM_KEY, previous); } catch { /* queda lo que había */ }
-    return { ok: false, error: "No se pudo guardar la partida importada (¿almacenamiento lleno o bloqueado?)." };
+    return { ok: false, error: saveError("save.err.storage") };
   }
   saveLocked = true;
   return { ok: true, pets: r.pets, backup: !!previous };
@@ -379,14 +381,14 @@ function importBackup() {
 // Vuelve a la granja de antes de importar (la importada pasa a ser el respaldo). Recargar después.
 function restoreImportBackup() {
   const b = readJSON(IMPORT_BACKUP_KEY);
-  if (!b || typeof b.farm !== "string") return { ok: false, error: "No hay respaldo." };
+  if (!b || typeof b.farm !== "string") return { ok: false, error: saveError("save.err.noBackup") };
   try {
     const now = localStorage.getItem(FARM_KEY);
     let back = b.farm;
     try { const f = JSON.parse(back); f.lastSaved = Date.now(); back = JSON.stringify(f); } catch { /* tal cual */ }
     localStorage.setItem(FARM_KEY, back);
     if (now) localStorage.setItem(IMPORT_BACKUP_KEY, JSON.stringify({ savedAt: Date.now(), farm: now }));
-  } catch { return { ok: false, error: "No se pudo restaurar el respaldo." }; }
+  } catch { return { ok: false, error: saveError("save.err.restore") }; }
   saveLocked = true;
   return { ok: true };
 }

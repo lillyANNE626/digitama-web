@@ -16,20 +16,23 @@
     return Math.max(1 / dpr, Math.floor(fit * dpr * 4) / 4 / dpr);
   }
   const BUBBLE_MS = 1800;
+  // Textos en el idioma actual (i18n.js): las etiquetas se piden al mostrarlas, no se guardan.
+  const t = (k, p) => window.I18n.t(k, p);
   const BARS = [
-    { key: 'hunger', icon: 'feed', label: 'Comida' },
-    { key: 'happiness', icon: 'heart', label: 'Felicidad' },
-    { key: 'energy', icon: 'energy', label: 'Energía' },
-    { key: 'hygiene', icon: 'drop', label: 'Higiene' }
+    { key: 'hunger', icon: 'feed' },
+    { key: 'happiness', icon: 'heart' },
+    { key: 'energy', icon: 'energy' },
+    { key: 'hygiene', icon: 'drop' }
   ];
   const BUTTONS = [
-    { action: 'feed', icon: 'feed', label: 'Comer', key: 'Digit1' },
-    { action: 'play', icon: 'play', label: 'Jugar', key: 'Digit2' },
-    { action: 'sleep', icon: 'sleep', label: 'Dormir', key: 'Digit3' },
-    { action: 'clean', icon: 'clean', label: 'Limpiar', key: 'Digit4' },
-    { action: 'medicine', icon: 'medicine', label: 'Medicina', key: 'Digit5' },
-    { action: 'pet', icon: 'pet', label: 'Acariciar', key: 'Digit6' }
+    { action: 'feed', icon: 'feed', key: 'Digit1' },
+    { action: 'play', icon: 'play', key: 'Digit2' },
+    { action: 'sleep', icon: 'sleep', key: 'Digit3' },
+    { action: 'clean', icon: 'clean', key: 'Digit4' },
+    { action: 'medicine', icon: 'medicine', key: 'Digit5' },
+    { action: 'pet', icon: 'pet', key: 'Digit6' }
   ];
+  const label = (action) => t('btn.' + action);
   const OTHER_PET_MIN_PRIORITY = 4; // avisos de otras mascotas en el detalle: desde "se enfermó"
   const ACTION_LOOPS = 2; // las animaciones de acción se repiten para que se lleguen a ver
 
@@ -111,10 +114,11 @@
       const stats = el('div', 'stats', hud);
       hud.insertBefore(stats, prog);
       this.bars = {};
-      BARS.forEach(({ key, icon, label }) => {
-        const stat = el('div', null, stats);
+      this.statEls = {};
+      BARS.forEach(({ key, icon }) => {
+        const stat = this.statEls[key] = el('div', null, stats);
         stat.className = 'stat';
-        stat.title = label;
+        stat.title = t('stat.' + key);
         stat.innerHTML = window.Icons.svg(icon, 14);
         const bar = el('div', null, stat);
         bar.className = 'bar';
@@ -141,11 +145,11 @@
         return b;
       };
       if (this.state.dead) {
-        mk('egg', 'Empezar de nuevo', () => this.restart(), 'Nueva partida');
+        mk('egg', t('btn.restartTitle'), () => this.restart(), t('btn.restart'));
         return;
       }
-      BUTTONS.forEach(({ action, icon, label, key }) => {
-        this.buttonEls[action] = mk(icon, `${label} (${key.slice(-1)})`, () => this.doAction(action));
+      BUTTONS.forEach(({ action, icon, key }) => {
+        this.buttonEls[action] = mk(icon, `${label(action)} (${key.slice(-1)})`, () => this.doAction(action));
       });
     },
 
@@ -189,9 +193,9 @@
       this.statusName.textContent = window.Notices.label(s, this.farm.pets);
       this.statusStage.textContent = s.stage;
       // Rasgo de personalidad: discreto, con la explicación en el tooltip.
-      const trait = window.PetBehavior.PERSONALITIES[s.personality];
-      this.statusTrait.textContent = trait ? trait.label : '';
-      this.statusTrait.title = trait ? `${trait.label}: ${trait.hint}` : '';
+      const trait = window.PetBehavior.PERSONALITIES[s.personality] && s.personality;
+      this.statusTrait.textContent = trait ? t('trait.' + trait) : '';
+      this.statusTrait.title = trait ? `${t('trait.' + trait)}: ${t('trait.' + trait + '.hint')}` : '';
       const flags = [];
       if (s.dead) flags.push(['tomb']);
       if (s.sleeping) flags.push(['zz']);
@@ -202,34 +206,33 @@
       this.statusFlags.innerHTML = flags.map(([icon, n]) => window.Icons.svg(icon, 12) + (n > 1 ? `<b>${n}</b>` : '')).join('');
       const speed = this.sim.speed > 1 ? ` ×${this.sim.speed}` : '';
       this.statusAge.textContent = formatAge(s.ageMinutes) + speed;
-      this.statusAge.title = `${s.weight}g · Generación ${s.generation}`;
+      this.statusAge.title = `${s.weight}g · ${t('detail.generation', { n: s.generation })}`;
 
       const level = this.Core.bondLevel(s);
-      this.bondLevel.textContent = `Nv.${level}`;
+      this.bondLevel.textContent = t('detail.bondLevel', { n: level });
       this.bondBar.style.width = `${Math.round(this.Core.bondProgress(s) * 100)}%`;
-      this.bondEl.title = `Vínculo: ${s.bond || 0} puntos. Sube cuidándolo; responder un llamado a tiempo da extra.`;
+      this.bondEl.title = t('detail.bondTitle', { n: s.bond || 0 });
       const evo = this.Core.evolutionInfo(s);
       this.evoEl.classList.toggle('final', !!evo.final);
       this.evoBar.style.width = evo.final ? '100%' : `${Math.round(evo.progress * 100)}%`;
-      this.evoText.textContent = evo.final ? 'etapa final'
-        : evo.locked ? 'bloqueada'
-        : evo.minutesLeft > 0 ? formatAge(evo.minutesLeft) : '¡pronto!';
-      this.evoEl.title = evo.final ? 'Ya no evoluciona'
-        : `Evoluciona por edad. Cuántos errores de cuidado tenga en esta etapa decide en qué.`;
+      this.evoText.textContent = evo.final ? t('detail.evoFinal')
+        : evo.locked ? t('detail.evoLocked')
+        : evo.minutesLeft > 0 ? formatAge(evo.minutesLeft) : t('detail.evoSoon');
+      this.evoEl.title = evo.final ? t('detail.evoFinalTitle') : t('detail.evoTitle');
 
       if (!s.dead) {
         // Bloqueado = atenuado pero clickeable, para que el click muestre el motivo.
-        BUTTONS.forEach(({ action, label, key }) => {
+        BUTTONS.forEach(({ action, key }) => {
           const b = this.buttonEls[action];
           const reason = this.Core.blockedReason(s, action);
           b.classList.toggle('blocked', !!reason);
-          b.title = reason ? `${label}: ${reason}` : `${label} (${key.slice(-1)})`;
+          b.title = reason ? `${label(action)}: ${reason}` : `${label(action)} (${key.slice(-1)})`;
         });
         if (this.buttonEls.sleep.dataset.icon !== String(s.sleeping)) {
           this.buttonEls.sleep.innerHTML = window.Icons.svg(s.sleeping ? 'wake' : 'sleep', 18);
           this.buttonEls.sleep.dataset.icon = String(s.sleeping);
         }
-        this.buttonEls.sleep.title = s.sleeping ? 'Despertar (3)' : 'Dormir (3)';
+        this.buttonEls.sleep.title = `${t(s.sleeping ? 'btn.wake' : 'btn.sleep')} (3)`;
       }
     },
 
@@ -264,7 +267,7 @@
       await this.loadSprite();
       this.renderButtons();
       this.updateHud();
-      this.toast('¡Nació un nuevo Digimon!');
+      this.toast(t('farm.newborn'));
     },
 
     // Mismo criterio que la granja (ui/notices.js): un aviso a la vez, el más importante.
@@ -296,6 +299,14 @@
       }
       if (events.includes('evolved')) await this.loadSprite();
       if (own && own.anim) this.celebrate(own.anim, 2);
+    },
+
+    // Cambio de idioma (i18n.js): rearma botones y tooltips. El globo que ya está a la vista queda.
+    onLangChange() {
+      if (!this.bars) return;
+      for (const { key } of BARS) this.statEls[key].title = t('stat.' + key);
+      this.renderButtons();
+      this.updateHud();
     },
 
     onPointerDown() { this.engine.setScreen('farm'); },

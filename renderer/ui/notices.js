@@ -3,18 +3,20 @@
 // el más importante, y un aviso nuevo reemplaza al actual sólo si es igual o más importante.
 (function () {
   // priority: mayor = más importante. anim: animación de FRAME_MAP a reproducir (si la especie la tiene).
+  // text() arma el texto al mostrarse, en el idioma de ese momento (i18n.js).
+  const t = (k, p) => window.I18n.t(k, p);
   const NOTICES = {
-    died:        { priority: 7, icon: 'tomb',    text: () => 'Se fue…' },
+    died:        { priority: 7, icon: 'tomb',    text: () => t('notice.died') },
     // Eclosión: llega junto con 'evolved' y, al empatar, gana por venir primero (ver PetCore).
-    hatched:     { priority: 6, icon: 'egg',     text: (s) => `¡Nació ${displayName(s.species)}!`, anim: 'celebrate' },
-    evolved:     { priority: 6, icon: 'star',    text: (s) => `¡Evolucionó a ${displayName(s.species)}!`, anim: 'celebrate' },
-    bondUp:      { priority: 5, icon: 'heart',   text: (s) => `¡Vínculo nivel ${window.PetCore.bondLevel(s)}!`, anim: 'celebrate' },
-    careMistake: { priority: 5, icon: 'mistake', text: () => 'Error de cuidado' },
-    sick:        { priority: 4, icon: 'sick',    text: () => 'Se enfermó' },
-    call:        { priority: 3, icon: 'call',    text: () => 'Te está llamando' },
-    fellAsleep:  { priority: 2, icon: 'zz',      text: () => 'Se quedó dormido' },
-    poop:        { priority: 2, icon: 'poop',    text: () => 'Hizo popó' },
-    woke:        { priority: 1, icon: 'wake',    text: () => '¡Se despertó!' }
+    hatched:     { priority: 6, icon: 'egg',     text: (s) => t('notice.hatched', { name: displayName(s.species) }), anim: 'celebrate' },
+    evolved:     { priority: 6, icon: 'star',    text: (s) => t('notice.evolved', { name: displayName(s.species) }), anim: 'celebrate' },
+    bondUp:      { priority: 5, icon: 'heart',   text: (s) => t('notice.bondUp', { n: window.PetCore.bondLevel(s) }), anim: 'celebrate' },
+    careMistake: { priority: 5, icon: 'mistake', text: () => t('notice.careMistake') },
+    sick:        { priority: 4, icon: 'sick',    text: () => t('notice.sick') },
+    call:        { priority: 3, icon: 'call',    text: () => t('notice.call') },
+    fellAsleep:  { priority: 2, icon: 'zz',      text: () => t('notice.fellAsleep') },
+    poop:        { priority: 2, icon: 'poop',    text: () => t('notice.poop') },
+    woke:        { priority: 1, icon: 'wake',    text: () => t('notice.woke') }
   };
   const DURATION_MS = 2600;
 

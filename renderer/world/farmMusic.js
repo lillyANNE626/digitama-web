@@ -1,16 +1,16 @@
-// Música de fondo (BGM): File City del OST de Digimon World, la versión de día o la de noche
-// según la luz del mundo (world/worldClock.js, incluida la iluminación manual), con un fundido
-// cruzado al cambiar. Suena en toda la app (granja y detalle) y se calla con la ventana oculta o
-// el juego en pausa (bandeja). El volumen lo da audio/audioManager.js (general × música, con el
-// interruptor de sonido). Si falta una pista (no viene en el repo: ver assets/audio/bgm/README.md),
-// esa parte queda en silencio sin errores ni reintentos.
+// Música de fondo (BGM): "Hometown" de día y "Where Time Stands Still" de noche (Juhani Junkala,
+// JRPG Pack 2 Towns, CC0: ver assets/audio/CREDITS.md), según la luz del mundo (world/worldClock.js,
+// incluida la iluminación manual), con un fundido cruzado al cambiar. Suena en toda la app (granja y
+// detalle) y se calla con la ventana oculta o el juego en pausa (bandeja). El volumen lo da
+// audio/audioManager.js (general × música, con el interruptor de sonido). Si falta una pista, esa
+// parte queda en silencio sin errores ni reintentos.
 //
 // Cada pista retoma desde donde quedó al volver a sonar. Sin timers mientras no hace falta: un
 // intervalo corto sólo durante un fundido y uno lento (cada pocos segundos) para mirar la hora.
 (function () {
   const TRACKS = {
-    day: 'audio/bgm/file-city-day.mp3',
-    night: 'audio/bgm/file-city-night.mp3'
+    day: 'audio/bgm/hometown.mp3',
+    night: 'audio/bgm/where-time-stands-still.mp3'
   };
   const CONFIG = {
     nightAt: 0.5,          // light.night desde el que suena la de noche (≈ 20:30 a 06:00)
@@ -29,7 +29,7 @@
     const audios = {}, level = { day: 0, night: 0 }; // level: mezcla del fundido (0 … 1) de cada pista
     let current = null, timer = null, stopped = false, paused = false;
 
-    // (v1.8) Sin música en esta distribución (la web no incluye el OST): no se pide nada.
+    // (v1.8) Con APP_CONFIG.music en false no se pide ninguna pista.
     const tracks = window.APP_CONFIG && window.APP_CONFIG.music === false ? {} : TRACKS;
     for (const [name, rel] of Object.entries(tracks)) {
       const a = new Audio(new URL(rel, opts.base).href);

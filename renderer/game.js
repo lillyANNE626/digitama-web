@@ -6,6 +6,8 @@
 (function () {
   const GS = window.GameState;
   const Core = window.PetCore;
+  const I18n = window.I18n, t = I18n.t;
+  I18n.apply(); // textos del HTML en el idioma elegido, antes de que se vea nada
   const farm = GS.loadFarm();
   const TICK_SECONDS = 5;
   const SPEEDS = [1, 10, 60]; // Ctrl+Shift+S: acelerar el tiempo para probar
@@ -91,6 +93,7 @@
   bindSettingsPanel();
   bindSavePanel();
   bindAbout();
+  bindLanguage();
   const adminBtn = document.getElementById('btn-admin');
   if (!devTools) { if (adminBtn) adminBtn.remove(); }
   else {
@@ -103,14 +106,13 @@
   }
 
   // Hora del mundo en el panel de ajustes: sólo se actualiza mientras el panel está abierto.
-  const PHASE_LABEL = { dawn: 'amanecer', day: 'día', dusk: 'atardecer', night: 'noche' };
   let worldTimeTimer = null;
   function showWorldTime() {
     const el = document.getElementById('world-time');
     if (!el) return;
     const h = clock.hour();
-    const manual = world.lighting !== 'auto' ? ` · luz: ${PHASE_LABEL[world.lighting]}` : '';
-    el.textContent = `${WC.format(h)} · ${PHASE_LABEL[WC.phaseAt(h)]}${manual}`;
+    const manual = world.lighting !== 'auto' ? ` · ${t('world.manualLight', { phase: t('phase.' + world.lighting) })}` : '';
+    el.textContent = `${WC.format(h)} · ${t('phase.' + WC.phaseAt(h))}${manual}`;
   }
   function bindWorldTime(open) {
     clearInterval(worldTimeTimer);
@@ -137,7 +139,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      say('Partida exportada.');
+      say(t('save.exported'));
     };
     const input = document.getElementById('import-file');
     const imp = document.getElementById('btn-import');
@@ -147,22 +149,22 @@
         const file = input.files && input.files[0];
         if (!file) return;
         let text;
-        try { text = await file.text(); } catch { say('No se pudo leer el archivo.', true); return; }
+        try { text = await file.text(); } catch { say(t('save.readError'), true); return; }
         const check = GS.parseSave(text);
         if (!check.ok) { say(check.error, true); return; }
-        if (!confirm(`¿Cargar esta partida (${check.pets.join(', ')})? La actual queda como respaldo.`)) return;
+        if (!confirm(t('save.confirmImport', { pets: check.pets.join(', ') }))) return;
         const r = GS.importSave(text);
         if (!r.ok) { say(r.error, true); return; }
-        say('Partida importada. Recargando…');
+        say(t('save.imported'));
         setTimeout(() => window.location.reload(), 600);
       };
     }
     if (restoreBtn) restoreBtn.onclick = () => {
       const b = GS.importBackup();
-      if (!b || !confirm(`¿Volver a la partida anterior (${b.pets.join(', ')})? La actual queda como respaldo.`)) return;
+      if (!b || !confirm(t('save.confirmRestore', { pets: b.pets.join(', ') }))) return;
       const r = GS.restoreImportBackup();
       if (!r.ok) { say(r.error, true); return; }
-      say('Partida anterior restaurada. Recargando…');
+      say(t('save.restored'));
       setTimeout(() => window.location.reload(), 600);
     };
   }
@@ -181,11 +183,11 @@
     const cfg = window.APP_CONFIG || {};
     const title = document.getElementById('about-title');
     if (title) title.textContent = `${cfg.name || 'DigitaMagochi'} v${cfg.version || ''}`;
-    const dev = cfg.developer ? `Developed by ${cfg.developer} ☁` : '';
+    const dev = cfg.developer ? t('about.developedBy', { dev: cfg.developer }) : '';
     const devLine = document.getElementById('about-dev');
     if (devLine) { devLine.textContent = dev; devLine.hidden = !dev; }
-    const links = Object.entries({ instagram: 'Instagram', kofi: 'Ko-fi', feedback: 'Feedback' })
-      .map(([key, label]) => ({ key, label, href: window.Platform.safeUrl(cfg.links && cfg.links[key]) }))
+    const links = ['instagram', 'kofi', 'feedback']
+      .map((key) => ({ key, label: t('link.' + key), href: window.Platform.safeUrl(cfg.links && cfg.links[key]) }))
       .filter((l) => l.href);
 
     const box = document.getElementById('about-links');
@@ -201,7 +203,7 @@
       const items = [];
       if (dev) { const s = document.createElement('span'); s.className = 'dev'; s.textContent = dev; items.push(s); }
       for (const l of links) {
-        const a = linkEl(l.key, l.href, l.key === 'kofi' ? 'Support me on Ko-fi' : l.label);
+        const a = linkEl(l.key, l.href, l.key === 'kofi' ? t('link.kofiFooter') : l.label);
         if (l.key === 'kofi') { a.className = 'kofi'; a.insertAdjacentHTML('afterbegin', KOFI_CUP); }
         items.push(a);
       }
@@ -213,6 +215,28 @@
     }
   }
   window.bindAbout = bindAbout; // pruebas: volver a armar los enlaces con otra configuración
+
+  // Idioma (v1.9, i18n.js): el selector ES | EN de Ajustes cambia todo sin recargar. Los textos del
+  // HTML los rellena I18n.apply(); acá se rearma lo que arma el código (hora del mundo, Acerca de y
+  // el pie, y lo que muestra la pantalla activa vía onLangChange). En Electron, también la bandeja.
+  function bindLanguage() {
+    const btns = [...document.querySelectorAll('.lang-switch [data-lang]')];
+    const mark = () => btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === I18n.lang)));
+    const tray = () => {
+      if (!(window.overlay && window.overlay.setLang)) return;
+      Promise.resolve().then(() => window.overlay.setLang(I18n.lang, I18n.trayLabels())).catch(() => {}); // sin proceso principal (pruebas): nada
+    };
+    btns.forEach((b) => { b.onclick = () => I18n.setLang(b.dataset.lang); });
+    mark();
+    tray();
+    I18n.onChange(() => {
+      mark();
+      tray();
+      if (worldTimeTimer) showWorldTime();
+      bindAbout();
+      engine.notify('onLangChange');
+    });
+  }
 
   function bindSettingsPanel() {
     const panel = document.getElementById('panel');

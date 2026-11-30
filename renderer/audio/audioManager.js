@@ -1,6 +1,6 @@
 // Audio de la app (v1.6.2): un solo lugar para los tres canales y sus volúmenes.
 //
-//   BGM       world/farmMusic.js (File City de día / de noche), con el volumen de acá.
+//   BGM       world/farmMusic.js (Hometown de día / Where Time Stands Still de noche), con el volumen de acá.
 //   SFX       sonidos cortos de eventos reales: elegir mascota, cuidados, encuentro completo,
 //             evolución. Uno por evento; el mismo sonido no se repite dentro de COOLDOWN_MS.
 //             (v1.7.1) Las actividades de la granja suman chapuzón, rebote y roce de vegetación.
