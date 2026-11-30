@@ -103,8 +103,23 @@ canvas{display:block;}
 /* Versión web (v1.8, ver platform.js): la ventana de 400×400 centrada sobre fondo oscuro y escalada
    para entrar en la pantalla. Sin arrastre de ventana ni controles de escritorio. */
 html.web{-webkit-app-region:no-drag;background:#0b1220;overflow:hidden;}
-html.web body{left:50%;top:50%;margin:0;transform:translate(-50%,-50%) scale(var(--stage-scale,1));overflow:visible;}
+/* El juego sube 15 px (la mitad de Platform.FOOTER) para dejar lugar al pie. */
+html.web body{left:50%;top:50%;margin:0;transform:translate(-50%,calc(-50% - 15px)) scale(var(--stage-scale,1));overflow:visible;}
 html.web #frame{position:absolute;left:-20px;top:-20px;}
 html.web #titlebar{display:none;}
 html.web #game-canvas{touch-action:none;image-rendering:pixelated;}
 html.web .desktop-only{display:none !important;}
+/* Pie (web): 8 px debajo del marco y a tamaño de pantalla (deshace la escala del juego). */
+.web-only{display:none;}
+html.web #web-footer{display:flex;position:absolute;left:180px;top:calc(380px + 8px / var(--stage-scale,1));z-index:2001;
+  transform:translateX(-50%) scale(calc(1 / var(--stage-scale,1)));transform-origin:50% 0;
+  width:max-content;max-width:calc(100vw - 16px);flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 8px;
+  color:#e8fbfb99;font:12px system-ui,Segoe UI,Arial,sans-serif;line-height:22px;white-space:nowrap;}
+#web-footer[hidden]{display:none !important;}
+#web-footer a{color:var(--ui-cyan);text-decoration:none;}
+#web-footer a:hover,#web-footer a:focus-visible{color:#fff;text-decoration:underline;}
+#web-footer .sep{opacity:.5;}
+#web-footer a.kofi{display:inline-flex;align-items:center;gap:5px;padding:0 9px;border-radius:6px;background:#72a4f2;color:#0b1220;font-weight:600;line-height:22px;border:1px solid #ffffff40;}
+#web-footer a.kofi:hover,#web-footer a.kofi:focus-visible{background:#8db6f5;color:#0b1220;text-decoration:none;}
+#web-footer a.kofi svg{flex:none;}
+#about-dev{opacity:.85;}

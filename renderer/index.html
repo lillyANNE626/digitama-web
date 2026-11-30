@@ -69,12 +69,17 @@
   <!-- Acerca de (v1.8): versión, créditos y enlaces opcionales (renderer/config.js) -->
   <div class="world-set about-set">
     <span id="about-title">DigitaMagochi</span>
-    <div class="about-credits">Fangame no oficial y gratuito, sin relación con Bandai Namco ni Toei Animation. Digimon y sus personajes pertenecen a sus dueños. Audio y efectos: ver créditos.</div>
+    <div id="about-dev"></div>
+    <div class="about-credits">DigiTamaGochi is an unofficial, free-to-play fan project developed by Kumoware. Digimon and its related characters belong to their respective rights holders. This project is not affiliated with or endorsed by Bandai or Toei Animation.</div>
+    <div class="about-credits">Supporting the developer is entirely optional and does not unlock any game content or benefits.</div>
+    <div class="about-credits">Sound effects: Kenney (CC0) and original. See assets/audio/CREDITS.md.</div>
     <div id="about-links"></div>
   </div>
 </div>
 <canvas id="game-canvas"></canvas>
 <img id="frame" src="../assets/border/digifarm-duel.svg" alt="">
+<!-- Pie de la versión web (v1.8): firma y enlaces de renderer/config.js, debajo del marco -->
+<nav id="web-footer" class="web-only" aria-label="Kumoware"></nav>
 
 <!-- make sure these expose globals, no exports inside them -->
 <script src="./config.js"></script>

@@ -169,22 +169,48 @@
 
   // Acerca de (v1.8): versión y los enlaces configurados en config.js (sólo https; los vacíos no se
   // muestran). Se abren aparte: en el navegador, otra pestaña; en Electron, el navegador del sistema.
+  // (v1.8) En la web, además, el pie debajo del marco: "Developed by Kumoware ☁ · Instagram ·
+  // Ko-fi · Feedback", con Ko-fi como botón. Mismos enlaces y mismas reglas.
+  function linkEl(key, href, label) {
+    const a = document.createElement('a');
+    a.href = href; a.textContent = label; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.dataset.link = key;
+    return a;
+  }
   function bindAbout() {
+    const KOFI_CUP = '<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><path fill="currentColor" d="M1 1h9v1h2a2 2 0 0 1 0 6h-2.2A4.5 4.5 0 0 1 5.5 11 4.5 4.5 0 0 1 1 6.5zm9 2.5v3h1.8a1.5 1.5 0 0 0 0-3z"/><path fill="#ed325e" d="M5.5 4.2c.5-.9 2-.6 2 .5 0 1-1.3 1.8-2 2.4-.7-.6-2-1.4-2-2.4 0-1.1 1.5-1.4 2-.5z"/></svg>';
     const cfg = window.APP_CONFIG || {};
     const title = document.getElementById('about-title');
     if (title) title.textContent = `${cfg.name || 'DigitaMagochi'} v${cfg.version || ''}`;
+    const dev = cfg.developer ? `Developed by ${cfg.developer} ☁` : '';
+    const devLine = document.getElementById('about-dev');
+    if (devLine) { devLine.textContent = dev; devLine.hidden = !dev; }
+    const links = Object.entries({ instagram: 'Instagram', kofi: 'Ko-fi', feedback: 'Feedback' })
+      .map(([key, label]) => ({ key, label, href: window.Platform.safeUrl(cfg.links && cfg.links[key]) }))
+      .filter((l) => l.href);
+
     const box = document.getElementById('about-links');
-    if (!box) return;
-    box.innerHTML = '';
-    const labels = { instagram: 'Instagram', kofi: 'Ko-fi', feedback: 'Opiniones' };
-    for (const [key, label] of Object.entries(labels)) {
-      const href = window.Platform.safeUrl(cfg.links && cfg.links[key]);
-      if (!href) continue;
-      const a = document.createElement('a');
-      a.href = href; a.textContent = label; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.dataset.link = key;
-      box.appendChild(a);
+    if (box) {
+      box.innerHTML = '';
+      for (const l of links) box.appendChild(linkEl(l.key, l.href, l.label));
+      box.hidden = !box.children.length;
     }
-    box.hidden = !box.children.length;
+
+    const foot = document.getElementById('web-footer');
+    if (foot) {
+      foot.innerHTML = '';
+      const items = [];
+      if (dev) { const s = document.createElement('span'); s.className = 'dev'; s.textContent = dev; items.push(s); }
+      for (const l of links) {
+        const a = linkEl(l.key, l.href, l.key === 'kofi' ? 'Support me on Ko-fi' : l.label);
+        if (l.key === 'kofi') { a.className = 'kofi'; a.insertAdjacentHTML('afterbegin', KOFI_CUP); }
+        items.push(a);
+      }
+      items.forEach((el, i) => {
+        if (i) { const sep = document.createElement('span'); sep.className = 'sep'; sep.setAttribute('aria-hidden', 'true'); sep.textContent = '·'; foot.appendChild(sep); }
+        foot.appendChild(el);
+      });
+      foot.hidden = !items.length;
+    }
   }
   window.bindAbout = bindAbout; // pruebas: volver a armar los enlaces con otra configuración
 
