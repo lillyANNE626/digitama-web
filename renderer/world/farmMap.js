@@ -113,7 +113,8 @@
         ] },
       { id: 'cima', name: 'Cima', x: 258, y: 45, zone: 'cima', activity: 'view', stayMs: [9000, 15000], face: 'right',
         spots: [{ x: 258, y: 45 }, { x: 216, y: 45 }, { x: 182, y: 71 }] },
-      { id: 'pradera', name: 'Pradera', x: 340, y: 280, zone: 'pradera', activity: 'ball', stayMs: [9000, 13000],
+      // v1.14: la pradera es para jugar (play); la pelota es un juguete propio de la granja (world/farmToys.js).
+      { id: 'pradera', name: 'Pradera', x: 340, y: 280, zone: 'pradera', activity: 'play', stayMs: [9000, 13000],
         spots: [{ x: 340, y: 280 }, { x: 400, y: 258 }, { x: 271, y: 327 }] },
       { id: 'patio', name: 'Patio de la cabaña', x: 560, y: 330, zone: 'pradera', activity: 'rest', stayMs: [10000, 18000],
         spots: [{ x: 560, y: 330 }, { x: 512, y: 330 }, { x: 606, y: 344 }] },

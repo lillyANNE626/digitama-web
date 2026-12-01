@@ -1,0 +1,256 @@
+// Juguetes de la DigiFarm (v1.14, Little Treasures): objetos que existen por sí mismos, con posición
+// propia que se guarda, y que las mascotas descubren y usan (world/petBehavior.js decide qué hacen).
+//
+//   ball      pelota (ball_interactions.png: reposo = fila 0, columna 0; rodando = fila 0; rebote = fila 1)
+//   plush     peluche (toy_plush.png: 0 reposo, 1 compresión, 2 empujón)
+//   pinwheel  molinillo (toy_pinwheel.png: 0 brisa, 1 viento, 2 contacto)
+//   dummy     muñeco de entrenamiento (toy_training_dummy.png: 0 reposo, 1 impacto leve, 2 fuerte, 3 balanceo)
+//   basket    canasta, decorativa y quieta (toy_basket.png, fila 1 "parcial", columna 0)
+// Hojas en assets/sprites/world/ (ver su README y el manifiesto de Little-Treasures-rev2): celdas de 48 (64 el
+// muñeco), anclaje en la base, cuatro columnas en orden temporal. Los impactos entran desde la izquierda:
+// espejadas, la reacción va hacia el otro lado (el muñeco se inclina lejos de quien pega).
+//
+// Lo que se guarda es sólo la posición de cada uno, en farm.props = { ball: { x, y }, … } (ver state.js). Todo lo
+// demás (rodando, golpe, viento, arrastre) es temporal, vive en el objeto y no se guarda. Sin loops ni timers:
+// update(now) va con el render de la granja y los frames salen del `now`.
+//
+// Colocación (toyFits): sobre suelo transitable de la pradera con margen, lejos de las camas, las flores, los
+// puntos de interacción de los lugares, las rampas, el lugar donde nacen y los otros juguetes, y con sus puntos de
+// uso transitables y alcanzables. No bloquea nada: la navegación no cambia (las mascotas no chocan con objetos,
+// como no chocan entre sí).
+(function () {
+  const FRAMES = 4;
+  const KINDS = {
+    ball: { src: 'sprites/world/ball_interactions.png', cell: 32, anchor: [16, 29], foot: 6, gap: 40, rows: { rest: { row: 0, fps: 1, still: true }, rolling: { row: 0, fps: 8, loop: true }, bounce: { row: 1, fps: 9, loop: true } } },
+    plush: { src: 'sprites/world/toy_plush.png', cell: 48, anchor: [24, 40], foot: 11, gap: 44, rows: { rest: { row: 0, fps: 1, still: true }, squeeze: { row: 1, fps: 8 }, nudge: { row: 2, fps: 8 } } },
+    pinwheel: { src: 'sprites/world/toy_pinwheel.png', cell: 48, anchor: [24, 40], foot: 6, gap: 44, rows: { breeze: { row: 0, fps: 4, loop: true }, wind: { row: 1, fps: 9, loop: true }, contact: { row: 2, fps: 8 } } },
+    dummy: { src: 'sprites/world/toy_training_dummy.png', cell: 64, anchor: [32, 56], foot: 14, gap: 56, rows: { rest: { row: 0, fps: 1, still: true }, light: { row: 1, fps: 10 }, heavy: { row: 2, fps: 9 }, sway: { row: 3, fps: 8 } } },
+    basket: { src: 'sprites/world/toy_basket.png', cell: 48, anchor: [24, 40], foot: 14, gap: 44, rows: { rest: { row: 1, fps: 1, still: true } }, decor: true }
+  };
+  const ORDER = ['ball', 'plush', 'pinwheel', 'dummy', 'basket'];
+  // Dónde aparecen por primera vez (px del mapa): lugares de la pradera y el patio verificados con la navegación
+  // real (tools/sim/toys-check.js). Si alguno no es válido (por una cama o un cambio del mapa), se busca otro
+  // cerca y, si no, en las áreas de abajo.
+  const HOME = { ball: { x: 360, y: 304 }, plush: { x: 468, y: 356 }, pinwheel: { x: 300, y: 258 }, dummy: { x: 442, y: 304 }, basket: { x: 624, y: 368 } };
+  const AREAS = [[300, 250, 180, 120], [440, 280, 160, 100], [86, 330, 150, 64]];
+  const PLACE = { margin: 4, matGap: 42, flowerGap: 30, spotGap: 30, linkGap: 34, spawnGap: 36, tries: 400 };
+  // Pelota: al rodar, el recorrido no pasa a menos de matGap de una cama, toyGap (+ su tamaño) de otro juguete ni
+  // spotGap de un punto de los lugares; al detenerse (restOk), las distancias rest*.
+  const BALL = { speed: 45, bounceMs: 450, beside: 14, matGap: 20, toyGap: 16, spotGap: 18, restMat: 30, restToy: 12, restLink: 26, restSpawn: 20 };
+
+  // ---- Imágenes ----
+  const images = {};
+  let loading = null;
+  function load(loadImage, base) {
+    if (loading) return loading;
+    const url = (src) => (base ? new URL(`../assets/${src}`, base).href : `../assets/${src}`);
+    loading = Promise.all(ORDER.map((k) => loadImage(url(KINDS[k].src)).then((img) => { images[k] = img; })
+      .catch((e) => console.warn(`[farmToys] no se pudo cargar ${KINDS[k].src}: no se dibuja`, e))));
+    return loading;
+  }
+
+  // ---- Colocación ----
+  const near = (pts, p, gap) => pts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < gap);
+  // Puntos de uso alrededor de un juguete (donde se para una mascota): a los costados.
+  function useSpots(kind, p) {
+    const d = kind === 'dummy' ? 30 : kind === 'ball' ? 14 : 22;
+    return [{ x: p.x - d, y: p.y + 1 }, { x: p.x + d, y: p.y + 1 }];
+  }
+  // ¿Cabe este juguete en p? ctx: { nav, map, mats, toys (los otros), reachable }
+  function toyFits(kind, p, ctx) {
+    const K = KINDS[kind], nav = ctx.nav, map = ctx.map, m = PLACE.margin;
+    if (!K || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+    for (let y = p.y - 6 - m; y <= p.y + 2 + m; y += 2) for (let x = p.x - K.foot - m; x <= p.x + K.foot + m; x += 2) if (!nav.walkable(x, y, 'pradera')) return false;
+    if (near((ctx.mats || []).map((o) => ({ x: o.x, y: o.y - 10 })), p, PLACE.matGap)) return false;
+    if (near(map.flowers || [], p, PLACE.flowerGap)) return false;
+    const spots = (map.pois || []).flatMap((q) => (q.spots && q.spots.length ? q.spots : [q]));
+    if (near(spots, p, PLACE.spotGap)) return false;
+    if (near((map.links || []).flatMap((l) => l.path.map(([x, y]) => ({ x, y }))), p, PLACE.linkGap)) return false;
+    if (map.spawn && Math.hypot(map.spawn.x - p.x, map.spawn.y - p.y) < PLACE.spawnGap) return false;
+    for (const o of ctx.toys || []) if (Math.hypot(o.x - p.x, o.y - p.y) < Math.max(K.gap, KINDS[o.kind].gap)) return false;
+    if (K.decor) return true;
+    // Al menos un punto de uso transitable, con el paso libre hasta el juguete, y al que se llega caminando.
+    return useSpots(kind, p).some((s) => nav.walkable(s.x, s.y, 'pradera') && nav.segmentClear(s.x, s.y, p.x, p.y, ['pradera'])
+      && !near(spots, s, 18) && (!ctx.reachable || ctx.reachable({ x: s.x, y: s.y, zone: 'pradera' })));
+  }
+  // Un lugar válido cerca de `p` (a menos de `radius`), del más cercano al más lejano; null si no hay.
+  function fitNear(kind, p, ctx, radius = 40, step = 4) {
+    const cands = [];
+    for (let dy = -radius; dy <= radius; dy += step) for (let dx = -radius; dx <= radius; dx += step) {
+      const d = Math.hypot(dx, dy);
+      if (d <= radius) cands.push({ x: Math.round(p.x + dx), y: Math.round(p.y + dy), d });
+    }
+    cands.sort((a, b) => a.d - b.d);
+    return cands.find((c) => toyFits(kind, c, ctx)) || null;
+  }
+  function place(kind, ctx) {
+    const home = fitNear(kind, HOME[kind], ctx, 60);
+    if (home) return { x: home.x, y: home.y };
+    const rnd = ctx.random || Math.random;
+    for (let t = 0; t < PLACE.tries; t++) {
+      const r = AREAS[t % AREAS.length], p = { x: Math.round(r[0] + rnd() * r[2]), y: Math.round(r[1] + rnd() * r[3]) };
+      if (toyFits(kind, p, ctx)) return p;
+    }
+    return null;
+  }
+  function make(kind, x, y) {
+    return { id: kind, kind, x, y, anim: null, roll: null, moving: false };
+  }
+
+  // Juguetes de la granja desde farm.props (lo guardado). Los que faltan (partidas anteriores) o no son válidos
+  // (datos rotos, una cama encima, el mapa cambió) se colocan de nuevo; los que están bien no se mueven. Una
+  // instancia de cada uno. `prev`: los objetos de antes (se conservan si no cambiaron, con su estado temporal).
+  // ctx: { nav, map, mats, reachable, random }. Devuelve { toys, props, changed }. Idempotente.
+  function assignToys(props, prev, ctx) {
+    const toys = [], out = {};
+    let changed = false;
+    for (const kind of ORDER) {
+      const saved = props && props[kind];
+      const fctx = Object.assign({}, ctx, { toys });
+      // El objeto vivo manda sobre lo guardado: una pelota rodando, un juguete que se arrastra o vuelve, o uno ya
+      // colocado en un lugar válido, se conserva tal cual (nunca se reemplaza por otro: no se duplica ni "vuelve").
+      const old = (prev || []).find((t) => t.kind === kind);
+      if (old && (old.roll || old.moving || old.back || toyFits(kind, { x: old.x, y: old.y }, fctx))) {
+        toys.push(old);
+        const at = old.roll ? old.roll.to : { x: old.x, y: old.y };
+        out[kind] = { x: Math.round(at.x), y: Math.round(at.y) };
+        if (!saved || saved.x !== out[kind].x || saved.y !== out[kind].y) changed = true;
+        continue;
+      }
+      let p = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && toyFits(kind, { x: saved.x, y: saved.y }, fctx) ? { x: saved.x, y: saved.y } : null;
+      if (!p) { p = place(kind, fctx); changed = true; }
+      if (!p) continue; // sin lugar (no debería pasar en el mapa actual): ese juguete no está
+      toys.push(make(kind, p.x, p.y));
+      out[kind] = { x: p.x, y: p.y };
+    }
+    return { toys, props: out, changed };
+  }
+  const byKind = (toys, kind) => (toys || []).find((t) => t.kind === kind) || null;
+
+  // ---- Pelota: rodar por suelo válido ----
+  // ¿Puede rodar en línea recta de `from` a `to`? Suelo transitable de su zona todo el camino, sin pasar sobre
+  // una cama, otro juguete, un punto de interacción de los lugares ni la entrada de una rampa.
+  // ctx: { nav, map, mats, toys, zone }
+  function rollClear(ball, to, ctx) {
+    const nav = ctx.nav, zone = ctx.zone || 'pradera', from = { x: ball.x, y: ball.y };
+    if (!nav.walkable(to.x, to.y, zone) || !nav.segmentClear(from.x, from.y, to.x, to.y, [zone])) return false;
+    const segDist = (p) => { const dx = to.x - from.x, dy = to.y - from.y, L = dx * dx + dy * dy; const k = L ? Math.max(0, Math.min(1, ((p.x - from.x) * dx + (p.y - from.y) * dy) / L)) : 0; return Math.hypot(p.x - (from.x + k * dx), p.y - (from.y + k * dy)); };
+    if ((ctx.mats || []).some((m) => segDist({ x: m.x, y: m.y - 10 }) < BALL.matGap)) return false;
+    if ((ctx.toys || []).some((t) => t !== ball && segDist(t) < BALL.toyGap + KINDS[t.kind].foot)) return false;
+    const spots = (ctx.map.pois || []).flatMap((q) => (q.spots && q.spots.length ? q.spots : [q]));
+    // Ni el recorrido ni el final pasan cerca de un punto de interacción de los lugares (ahí puede haber otra).
+    if (spots.some((s) => segDist(s) < BALL.spotGap)) return false;
+    return restOk(ball, to, ctx);
+  }
+  // ¿Puede quedar quieta en `p` una pelota que rodó? Más permisivo que colocar un juguete (toyFits): suelo
+  // transitable bajo ella, algún costado transitable para volver a usarla (nunca inaccesible), lejos de las camas,
+  // sin tocar otro juguete y fuera de la entrada de una rampa y del lugar donde nacen.
+  function restOk(ball, p, ctx) {
+    const nav = ctx.nav, map = ctx.map;
+    for (let y = p.y - 4; y <= p.y + 2; y += 2) for (let x = p.x - 6; x <= p.x + 6; x += 2) if (!nav.walkable(x, y, 'pradera')) return false;
+    if (![-BALL.beside, BALL.beside].some((dx) => nav.walkable(p.x + dx, p.y + 1, 'pradera'))) return false;
+    if ((ctx.mats || []).some((m) => Math.hypot(m.x - p.x, m.y - 10 - p.y) < BALL.restMat)) return false;
+    if ((ctx.toys || []).some((t) => t !== ball && Math.hypot(t.x - p.x, t.y - p.y) < BALL.restToy + KINDS[t.kind].foot)) return false;
+    if ((map.links || []).some((l) => l.path.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < BALL.restLink))) return false;
+    return !(map.spawn && Math.hypot(map.spawn.x - p.x, map.spawn.y - p.y) < BALL.restSpawn);
+  }
+  // Empieza a rodar (desde ya, o desde `at`) hasta `to`. Al llegar, un rebote corto y queda en reposo ahí.
+  function kick(ball, to, at) {
+    const dur = (Math.hypot(to.x - ball.x, to.y - ball.y) / BALL.speed) * 1000;
+    ball.roll = { from: { x: ball.x, y: ball.y }, to: { x: to.x, y: to.y }, start: at, dur, flip: to.x < ball.x };
+    ball.anim = { name: 'rolling', start: at, flip: to.x < ball.x };
+  }
+  // Termina el rodar ya (al salir de la granja o si lo agarran): queda donde iba.
+  function settleBall(ball) {
+    if (!ball.roll) return false;
+    ball.x = ball.roll.to.x; ball.y = ball.roll.to.y; ball.roll = null; ball.anim = null;
+    return true;
+  }
+
+  // ---- Animaciones temporales ----
+  // play(t, 'squeeze', now, { flip }) — una vez; los que tienen 'sway' (muñeco) siguen con el balanceo.
+  function play(toy, name, at, o) { toy.anim = { name, start: at, flip: !!(o && o.flip) }; }
+  // Avanza lo que se mueve (la pelota). Devuelve eventos de ahora: [{ toy, type: 'stopped' }].
+  function update(toys, now) {
+    const events = [];
+    for (const t of toys || []) {
+      if (t.roll) {
+        const r = t.roll, k = Math.max(0, Math.min(1, (now - r.start) / r.dur));
+        if (now >= r.start) { t.x = r.from.x + (r.to.x - r.from.x) * k; t.y = r.from.y + (r.to.y - r.from.y) * k; }
+        if (k >= 1) { t.x = r.to.x; t.y = r.to.y; t.roll = null; t.anim = { name: 'bounce', start: now, until: now + BALL.bounceMs, flip: r.flip }; events.push({ toy: t, type: 'stopped' }); }
+      }
+      const a = t.anim;
+      if (!a) continue;
+      if (a.until != null && now >= a.until) { t.anim = null; continue; }
+      const row = KINDS[t.kind].rows[a.name];
+      if (row && !row.loop && a.until == null && now >= a.start + (FRAMES * 1000) / row.fps) {
+        // El muñeco, después de un golpe, se balancea una vez y vuelve al reposo.
+        t.anim = t.kind === 'dummy' && (a.name === 'light' || a.name === 'heavy') ? { name: 'sway', start: a.start + (FRAMES * 1000) / row.fps, flip: a.flip } : null;
+      }
+    }
+    return events;
+  }
+  // ¿Se está moviendo o animando algo? (para pedir más fps)
+  const busy = (toys, now) => (toys || []).some((t) => t.roll || t.moving || t.back || (t.anim && (t.anim.until == null || now < t.anim.until) && !KINDS[t.kind].rows[t.anim.name].still));
+
+  // Frame en `now`: { row, col, flip }.
+  function frameOf(t, now, gust) {
+    const K = KINDS[t.kind];
+    let a = t.anim;
+    if (!a && t.kind === 'pinwheel') a = { name: gust ? 'wind' : 'breeze', start: 0 };
+    if (!a) return { row: K.rows.rest ? K.rows.rest.row : 0, col: 0, flip: false };
+    const R = K.rows[a.name];
+    if (!R) return { row: 0, col: 0, flip: false };
+    if (R.still) return { row: R.row, col: 0, flip: !!a.flip };
+    const f = Math.floor(((now - a.start) * R.fps) / 1000);
+    return { row: R.row, col: R.loop ? ((f % FRAMES) + FRAMES) % FRAMES : Math.max(0, Math.min(FRAMES - 1, f)), flip: !!a.flip };
+  }
+
+  // ---- Arrastre ----
+  // Área para agarrar cada uno: todo el dibujo (celda alrededor del anclaje) recortada a lo que ocupa.
+  const GRAB = { ball: [10, 10, 14, 6], plush: [16, 16, 28, 4], pinwheel: [12, 12, 34, 4], dummy: [18, 18, 44, 6], basket: [18, 18, 22, 4] };
+  function toyAt(toys, x, y) {
+    let best = null, bd = Infinity;
+    for (const t of toys || []) {
+      if (KINDS[t.kind].decor) continue; // la canasta no se mueve
+      const [l, r, u, d] = GRAB[t.kind], tx = t.dx != null ? t.dx : t.x, ty = t.dy != null ? t.dy : t.y;
+      if (x < tx - l || x > tx + r || y < ty - u || y > ty + d) continue;
+      const dist = Math.hypot(x - tx, y - (ty - u / 2));
+      if (dist < bd) { bd = dist; best = t; }
+    }
+    return best;
+  }
+  // Destino válido para soltarlo: el punto o el válido más cercano a menos de `radius`.
+  function dropPoint(toy, p, ctx, radius = 36) {
+    const c = Object.assign({}, ctx, { toys: (ctx.toys || []).filter((o) => o !== toy) });
+    return toyFits(toy.kind, p, c) ? { x: Math.round(p.x), y: Math.round(p.y) } : fitNear(toy.kind, p, c, radius);
+  }
+
+  // ---- Dibujo ----
+  // Elementos ordenados por su base con las mascotas ({ y, draw }): un juguete delante o detrás según dónde están.
+  function items(toys, now, view, gust) {
+    const out = [];
+    for (const t of toys || []) {
+      const img = images[t.kind];
+      if (!img) continue;
+      const K = KINDS[t.kind], s = view.scale, tx = t.dx != null ? t.dx : t.x, ty = t.dy != null ? t.dy : t.y;
+      const lift = t.moving ? 6 : 0; // levantado mientras se arrastra
+      const x = (tx - K.anchor[0] - view.camX) * s, y = (ty - K.anchor[1] - lift - view.camY) * s, w = K.cell * s;
+      if (x > view.width || y > view.height || x + w < 0 || y + w < 0) continue;
+      const fr = frameOf(t, now, gust ? gust(t.x, t.y, now) : false);
+      out.push({ y: ty, toy: t, draw: (ctx) => {
+        if (lift) { ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = '#0b1220'; ctx.beginPath(); ctx.ellipse(Math.round((tx - view.camX) * s), Math.round((ty - view.camY) * s), K.foot * s * 0.8, 3 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+        if (!fr.flip) { ctx.drawImage(img, fr.col * K.cell, fr.row * K.cell, K.cell, K.cell, Math.round(x), Math.round(y), w, w); return; }
+        // Espejado alrededor del anclaje (la base queda en su lugar).
+        ctx.save();
+        ctx.translate(Math.round((tx - view.camX) * s), 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(img, fr.col * K.cell, fr.row * K.cell, K.cell, K.cell, Math.round(-K.anchor[0] * s), Math.round(y), w, w);
+        ctx.restore();
+      } });
+    }
+    return out;
+  }
+
+  window.FarmToys = { KINDS, ORDER, HOME, BALL, PLACE, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, update, busy, frameOf, toyAt, dropPoint, items };
+})();

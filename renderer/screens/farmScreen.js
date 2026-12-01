@@ -98,6 +98,7 @@
       this.effects = this.effects || window.FarmEffects.createEffects();
       window.FarmEffects.load(window.loadImage, window.location.href); // una vez; sin esperar: si falta, no se dibuja
       window.FarmProps.load(window.loadImage, window.location.href);   // (v1.8) flores y mantas, igual
+      if (window.FarmToys) window.FarmToys.load(window.loadImage, window.location.href); // (v1.14) juguetes, igual
       this.mats = this.mats || []; // (v1.8) mantas de la sesión: sobreviven a salir y volver a la granja
       this.brain = this.brain || window.PetBehavior.createBrain(this.nav, {
         fx: this.effects,
@@ -106,7 +107,8 @@
           for (const v of [a, b]) window.PetCore.socialBonus(v.pet); // se guarda con el autosave
           sfx('social');
         },
-        onSfx: (name, e) => this.activitySfx(name, e) // (v1.7.1) una vez por evento de actividad
+        onSfx: (name, e) => this.activitySfx(name, e), // (v1.7.1) una vez por evento de actividad
+        onToy: (t) => this.saveToy(t) // (v1.14) la pelota terminó de rodar: su lugar se guarda
       });
       // (v1.8) Microeventos: las hojas del viento son efectos; cuando uno se nota, las mascotas libres
       // y cerca pueden reaccionar (brain.wonder).
@@ -136,9 +138,12 @@
     exit() {
       this.active = false; // (v1.10) para mostrar avisos sólo cuando la granja está en pantalla
       this.releaseBedDrag(); // (v1.11) una cama a medio mover vuelve a su lugar y nadie la tiene reservada
+      this.releaseToyDrag(); // (v1.14) igual un juguete; y la pelota que rodaba queda donde iba (y se guarda)
+      if (window.FarmToys) for (const t of this.toys || []) if (window.FarmToys.settleBall(t)) this.saveToy(t);
       this.token = null; this.fps = null; this.drag = null; this.pan = null;
       if (window.audioManager) window.audioManager.setListener(null); // fuera de la granja, sin cascada
-      for (const v of (this.views || new Map()).values()) { v.celebrating = false; v.held = false; }
+      // (v1.12) sharedId: al volver, una acción compartida que siga en curso se vuelve a tomar (syncShared).
+      for (const v of (this.views || new Map()).values()) { v.celebrating = false; v.held = false; v.sharedId = null; }
       if (this.brain) this.brain.reset([...this.views.values()], performance.now());
       if (this.effects) this.effects.clearAll(); // nada queda a medias al volver
       if (this.events) this.events.clear();       // (v1.8) ni microeventos
@@ -157,6 +162,7 @@
         this.brain.forget(v, performance.now()); // si estaba en un encuentro, la otra queda libre
         this.views.delete(id);
       }
+      if (window.SharedActions) window.SharedActions.prune([...ids]); // (v1.12) ni sus acciones visuales
       const loads = [];
       this.farm.pets.forEach((pet, i) => {
         let v = this.views.get(pet.id);
@@ -168,6 +174,7 @@
         if (v.species !== pet.species) loads.push(this.loadSprite(v));
       });
       this.syncMats();
+      this.syncToys(); // (v1.14) después de las camas: los juguetes nuevos las esquivan
       await Promise.all(loads);
     },
 
@@ -209,7 +216,7 @@
       const P = window.FarmProps, spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
       // Si la suelta cae cerca de un lugar válido (a menos de 32 px), se usa ese: no hace falta acertar al píxel.
       const near = { x: Math.round(m.dx), y: Math.round(m.dy) };
-      const target = P.bedDropPoint(m, near, this.mats, { nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p) });
+      const target = P.bedDropPoint(m, near, this.mats, { nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p), avoid: this.toyPoints() });
       const ok = !!target;
       if (ok) {
         m.x = target.x; m.y = target.y;
@@ -304,11 +311,65 @@
     syncMats() {
       const P = window.FarmProps, spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
       const r = P.assignBeds(this.farm.pets, this.mats, {
-        nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p)
+        nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p), avoid: this.toyPoints()
       });
       this.mats = r.mats;
       this.brain.setMats(this.mats);
       if (r.changed && this.GS) this.GS.saveFarm(this.farm);
+    },
+
+    // ---- Juguetes (v1.14, world/farmToys.js) ----
+    // Una instancia de cada uno, con su lugar guardado en farm.props. Los que faltan (partida anterior) o no son
+    // válidos se colocan de nuevo y se guarda. El cerebro los usa como lugares (brain.setToys).
+    toyPoints() { return (this.toys || []).map((t) => ({ x: t.x, y: t.y })); },
+    toyContext() {
+      const spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
+      return { nav: this.nav, map: window.FARM_MAP, mats: this.mats, toys: this.toys, reachable: (p) => !!this.brain.route(from, p) };
+    },
+    syncToys() {
+      const T = window.FarmToys;
+      if (!T) return;
+      const r = T.assignToys(this.farm.props || {}, this.toys, this.toyContext());
+      this.toys = r.toys;
+      this.brain.setToys(this.toys);
+      if (r.changed || JSON.stringify(this.farm.props || {}) !== JSON.stringify(r.props)) { this.farm.props = r.props; if (this.GS) this.GS.saveFarm(this.farm); }
+    },
+    saveToy(t) {
+      this.farm.props = this.farm.props || {};
+      this.farm.props[t.kind] = { x: Math.round(t.x), y: Math.round(t.y) };
+      if (this.GS) this.GS.saveFarm(this.farm);
+    },
+    toyAtPoint(x, y) { const p = this.mapPoint(x, y); return window.FarmToys ? window.FarmToys.toyAt(this.toys, p.x, p.y) : null; },
+    // Arrastre como el de las camas: la posición real sólo cambia al soltarlo en un lugar válido (o el válido más
+    // cercano); si no, vuelve. Al empezar a moverlo, lo que lo estaba usando se corta (brain.toyGrabbed).
+    startToyDrag(t, x, y) {
+      if (t.back) return false;
+      const p = this.mapPoint(x, y);
+      this.toyDrag = { toy: t, offset: { dx: p.x - t.x, dy: p.y - t.y }, start: { x, y }, moved: false };
+      return true;
+    },
+    endToyDrag(now) {
+      const td = this.toyDrag, t = td.toy;
+      this.toyDrag = null;
+      if (!td.moved) { this.clearToyDrag(t); return; } // un click: nada cambia
+      const target = window.FarmToys.dropPoint(t, { x: t.dx, y: t.dy }, this.toyContext());
+      if (target) {
+        t.x = target.x; t.y = target.y;
+        this.clearToyDrag(t);
+        this.saveToy(t);
+        this.brain.setToys(this.toys);
+        sfx(t.kind === 'ball' ? 'ballBounce' : t.kind === 'plush' ? 'matSettle' : 'groundLand');
+      } else t.back = { fromX: t.dx, fromY: t.dy, start: now };
+    },
+    releaseToyDrag() { if (this.toyDrag) { this.clearToyDrag(this.toyDrag.toy); this.toyDrag = null; } },
+    clearToyDrag(t) { t.moving = false; delete t.dx; delete t.dy; delete t.back; },
+    updateToysBack(now) {
+      for (const t of this.toys || []) {
+        if (!t.back) continue;
+        const k0 = Math.min(1, (now - t.back.start) / BED_RETURN_MS), k = 1 - (1 - k0) * (1 - k0);
+        t.dx = t.back.fromX + (t.x - t.back.fromX) * k; t.dy = t.back.fromY + (t.y - t.back.fromY) * k;
+        if (k0 >= 1) this.clearToyDrag(t);
+      }
     },
 
     // (v1.8) Panel admin: un microevento ya, cerca de la mascota elegida (así se ve y puede reaccionar).
@@ -604,7 +665,7 @@
       for (const pet of pets) {
         const n = window.Notices.pick(byPet[pet.id]);
         const v = this.views.get(pet.id);
-        if (n && n.anim && v) this.celebrate(v, n.anim);
+        if (n && n.anim && v) this.celebrate(v, n.anim, n.icon);
       }
     },
 
@@ -632,16 +693,40 @@
       return x >= this.camX - m && x <= this.camX + vw + m && y >= this.camY - m && y <= this.camY + vh + m;
     },
 
-    // Reproduce una animación de la especie dos veces, quieta, y vuelve a idle.
-    celebrate(v, name) {
+    // Reproduce una animación de la especie dos veces, quieta, y vuelve a idle. (v1.12) Como acción
+    // compartida (core/sharedActions.js): si el jugador abre el panel, sigue ahí desde donde iba.
+    celebrate(v, name, icon) {
       const s = v.pet;
-      if (!v.anim || s.dead || s.sleeping || !v.usable.has(name)) return;
-      this.stopWalking(v, performance.now()); // también corta un encuentro
-      v.celebrating = true;
-      v.anim.play(name, { once: true, times: 2, onDone: () => {
-        v.celebrating = false;
-        v.anim.play(this.idleName(v));
-      } });
+      if (!v.anim || !v.frames || s.dead || s.sleeping || !window.SharedActions) return;
+      window.SharedActions.start(s, 'notice', [{ anim: name, times: 2 }], v.frames, performance.now(), { icon });
+      this.engine.requestRender();
+    },
+
+    // (v1.12) Acciones compartidas, una vez por render y antes del comportamiento: mientras una mascota
+    // tiene una en curso (empezada en el panel o acá) no hace nada propio; al empezar se corta lo que
+    // estaba haciendo (paseo, visita, encuentro) y al terminar retoma su rutina.
+    syncShared(views, now) {
+      const SA = window.SharedActions;
+      if (!SA) return;
+      const hooks = {
+        onStart: (v) => this.brain.interrupt(v, now),
+        onEnd: (v) => { if (v.anim) v.anim.play(this.idleName(v)); v.nextWalkAt = now + rand(...PAUSE_MS); }
+      };
+      for (const v of views) SA.syncView(v, now, hooks);
+    },
+
+    // Rectángulo de una acción compartida en curso (o null). Si la granja no puede mostrar esa animación
+    // (sheets viejos: sólo los sprites de mapa), usa celebrate o la pose quieta con el mismo reloj y la
+    // misma duración, y marca el ícono de la acción para que se entienda qué está haciendo.
+    sharedRect(v, now) {
+      const SA = window.SharedActions, rec = v.sharedId != null && SA ? SA.current(v.pet, now) : null;
+      v.sharedIcon = null;
+      if (!rec) return null;
+      const anim = SA.progress(rec, now).anim;
+      if (v.usable && v.usable.has(anim)) return SA.rectAt(rec, v.frames, now);
+      v.sharedIcon = rec.icon || null;
+      const fallback = v.usable && v.usable.has('celebrate') ? 'celebrate' : this.idleName(v);
+      return SA.rectAt(rec, v.frames, now, fallback);
     },
 
     drawNotice(ctx, n, cx, headY, width, now) {
@@ -748,6 +833,9 @@
         this.drag = { view: v, start: { x, y }, offset: { dx: x - f.x, dy: y - f.y }, moved: false };
         return;
       }
+      // (v1.14) Después de las mascotas, los juguetes (salvo la canasta, que es decoración).
+      const toy = e.button === 0 ? this.toyAtPoint(x, y) : null;
+      if (toy && this.startToyDrag(toy, x, y)) return;
       // (v1.11) Prioridad: mascota (arriba), después cama desocupada, después cámara.
       const m = e.button === 0 ? this.bedAtPoint(x, y) : null;
       if (m && this.startBedDrag(m, x, y, performance.now())) return;
@@ -770,6 +858,19 @@
         }
         return;
       }
+      const td = this.toyDrag;
+      if (td) { // (v1.14) el juguete sigue al puntero (sólo visual hasta soltarlo)
+        if (!td.moved && Math.hypot(x - td.start.x, y - td.start.y) > DRAG_THRESHOLD) {
+          td.moved = true;
+          this.brain.toyGrabbed(td.toy.kind, [...this.views.values()], performance.now()); // lo que lo usaba se corta
+          td.toy.moving = true;
+        }
+        if (td.moved) {
+          td.toy.dx = this.camX + x / VIEW_SCALE - td.offset.dx;
+          td.toy.dy = this.camY + y / VIEW_SCALE - td.offset.dy;
+        }
+        return;
+      }
       const bd = this.bedDrag;
       if (bd) { // (v1.11) la cama sigue al puntero (sólo visual hasta soltarla)
         if (!bd.moved && Math.hypot(x - bd.start.x, y - bd.start.y) > DRAG_THRESHOLD) bd.moved = true;
@@ -781,7 +882,12 @@
       }
       const d = this.drag;
       if (!d) return;
-      if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > DRAG_THRESHOLD) d.moved = true;
+      if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > DRAG_THRESHOLD) {
+        d.moved = true;
+        // (v1.12) La interacción manual manda: arrastrarla corta su acción visual (los beneficios ya
+        // se aplicaron). Un click que sólo abre el panel no la corta.
+        if (window.SharedActions) window.SharedActions.cancel(d.view.pet.id);
+      }
       if (d.moved) {
         // Mientras se arrastra, los pies siguen al puntero aunque pase por lugares no transitables.
         d.view.agent.x = this.camX + (x - d.offset.dx) / VIEW_SCALE;
@@ -791,6 +897,7 @@
 
     onPointerUp() {
       if (this.pan) { this.pan = null; return; }
+      if (this.toyDrag) { this.endToyDrag(performance.now()); return; } // (v1.14)
       if (this.bedDrag) { this.endBedDrag(performance.now()); return; }
       const d = this.drag;
       if (!d) return;
@@ -831,7 +938,8 @@
       // Con sprites de mapa, quieta = primer frame del walk (sin pasos en el lugar); sí anima
       // caminando o haciendo una animación de una vez (reacción, celebrate).
       if ((active && (!v.mapOnly || v.walking || v.acting || v.celebrating)) || sleepAnim) v.anim.update(now);
-      const rect = v.anim.currentRect();
+      // (v1.12) Una acción compartida en curso se dibuja desde su reloj (la misma que ve el panel).
+      const rect = this.sharedRect(v, now) || v.anim.currentRect();
       if (!rect) return null;
       // El rebote sólo para sprites viejos de frente; los que tienen walkFacing ya traen el movimiento.
       // Los huevos tampoco: su idle ya es un bamboleo.
@@ -884,6 +992,8 @@
       const views = [...this.views.values()].filter((v) => v.anim);
       this.updateLift(dt);
       this.updateBeds(now);
+      this.updateToysBack(now); // (v1.14)
+      this.syncShared(views, now); // (v1.12) antes del comportamiento: una acción en curso manda
       this.brain.update(views, now, dt);
       this.effects.prune(now);
       const camMoving = this.updateCamera(width, height, dt, now);
@@ -897,7 +1007,8 @@
       // Sólo informa la posición: el volumen del agua lo ajusta el audio por su cuenta.
       if (window.audioManager) window.audioManager.setListener(this.camX + width / VIEW_SCALE / 2, this.camY + height / VIEW_SCALE / 2);
       const pressing = this.mats.some((m) => now - m.pressAt < 600); // (v1.8) la manta cediendo
-      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving ? MOVING_FPS
+      const toysBusy = window.FarmToys && window.FarmToys.busy(this.toys, now); // (v1.14) pelota rodando, golpe, arrastre
+      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving || toysBusy ? MOVING_FPS
         : this.effects.list.length || this.events.list.length || pressing ? EFFECTS_FPS : null;
       // Capas (v1.6): el mundo se tiñe con la luz del momento; las señales para el jugador (marca de
       // la elegida, popó, íconos, avisos) y las luces (ventanas, luciérnagas) van sin teñir.
@@ -957,6 +1068,8 @@
       const items = sorted.map((v) => ({ y: v.agent.y, v }));
       for (const it of fxItems) if (it.e.layer !== 'ground') items.push({ y: it.e.y, fx: it });
       for (const it of P.flowerItems(window.FARM_MAP.flowers || [], now, view, (x, y, t) => this.events.gustAt(x, y, t))) items.push({ y: it.y, prop: it });
+      // (v1.14) Juguetes: por su base, delante o detrás de las mascotas; el molinillo gira más rápido con el viento.
+      if (window.FarmToys) for (const it of window.FarmToys.items(this.toys, now, view, (x, y, t) => this.events.gustAt(x, y, t))) items.push({ y: it.y, prop: it });
       items.sort((p, q) => p.y - q.y || (p.v ? 0 : 1) - (q.v ? 0 : 1)); // estable: mascotas en su orden
       for (const it of items) {
         if (it.prop) { it.prop.draw(sctx); continue; }
@@ -981,6 +1094,8 @@
         if (!d || (notice && notice.petId === v.pet.id)) continue;
         const icon = headIcon(v.pet);
         if (icon) { window.Icons.draw(ctx, icon, Math.round(d.feet.x - size / 2), d.y - 6 - size, ICON_PX); continue; }
+        // (v1.12) Acción compartida que la granja no puede animar: su ícono, en el lugar de la reacción.
+        if (v.sharedIcon) { window.Icons.draw(ctx, v.sharedIcon, Math.round(d.feet.x + REACTION_DX), d.y - 2 - size, ICON_PX); continue; }
         // Reacción (saludo, juego, descanso…): sólo si no hay nada de cuidados que mostrar, a un
         // costado de la cabeza y con un fundido corto, para no competir con los avisos.
         const r = this.brain.reactionOf(v, now);

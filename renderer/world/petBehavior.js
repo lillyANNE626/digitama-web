@@ -45,7 +45,43 @@
       pairCooldownMs: 150000,       // la misma pareja no se vuelve a buscar enseguida
       approachExtraMs: 4000,        // margen sobre el tiempo de caminata esperado
       meetMs: { greet: 3000, play: 5000, company: [7000, 11000] },
-      meetMaxExtraMs: 5000          // tope si una animación no termina
+      meetMaxExtraMs: 5000,         // tope si una animación no termina
+      // (v1.13) Invitación: al llegar, A invita (ícono del tipo) y B responde un poco después.
+      inviteMs: 900,
+      retargetReach: 90,            // B se corrió un poco mientras A venía: A se reubica una vez si está a menos de esto
+      waitMs: 3000,                 // B todavía camina cerca cuando A llega: A la espera hasta esto antes de desistir
+      rejectCooldownMs: 45000,      // A, después de un rechazo (la misma pareja ya tiene pairCooldownMs)
+      softenChance: 0.5,            // (v1.14) tras un "no" a algo intenso, A propone algo tranquilo (una vez)
+      walkMs: [8000, 20000]         // paseo acompañado aceptado
+    },
+    // (v1.13) Saludo al pasar: dos que caminan se cruzan cerca, se saludan y siguen (sin cortar sus rutas).
+    greet: { dist: 30, checkMs: 400, pairCooldownMs: 90000, cooldownMs: 25000, pauseMs: 800, pauseChance: 0.6 },
+    // (v1.13) Compañía silenciosa: ir a quedarse junto a otra que descansa, contempla o duerme, sin tocarla.
+    company: {
+      reach: 300, stayMs: [10000, 25000], leaveDist: 70, bedGap: 26, spacing: 22,
+      ring: [[36, 6], [-36, 6], [30, 26], [-30, 26], [0, 32], [38, -10], [-38, -10]],
+      calm: ['rest', 'shade', 'view', 'mat', 'watch'],     // actividades tranquilas junto a las que se puede estar
+      afterReject: { curioso: 0.15, sociable: 0.55, tranquilo: 0.45, jugueton: 0.15 } // tras un rechazo, quedarse igual al lado
+    },
+    // (v1.13) Paseo acompañado: seguir un rato a otra que explora, a una distancia natural.
+    follow: { reach: 220, minLeft: 50, durMs: [8000, 20000], behind: 24, near: 20, replanMs: 1200, replanDist: 16, lost: 160, waitMs: 2000 },
+    // (v1.13) Curiosidad contagiosa: otra cercana ve que una descubrió algo y se interesa (una sola por descubrimiento).
+    curiosity: { reach: 110, cooldownMs: 30000, watchMs: [2000, 3200], approach: 0.5, approachPx: 16, approachMin: 30,
+      chance: { curioso: 0.65, sociable: 0.45, tranquilo: 0.2, jugueton: 0.45 } },
+    // (v1.13) Temperamento: modificadores de los pesos según las estadísticas de ahora, acotados.
+    temper: { min: 0.5, max: 1.5, wokeMs: 45000 },
+    // (v1.14) Juguetes (world/farmToys.js). Cuántas veces patea / ataca cada rasgo, cuánto mira antes, cuándo
+    // llega el golpe dentro de la animación (fracción de su duración; excepciones por especie en hitFracBy), a
+    // qué distancia del muñeco se para según su etapa y qué etapas pegan fuerte. Todo sólo visual.
+    toys: {
+      ball: { kicks: { curioso: [1, 2], sociable: [1, 2], tranquilo: [1, 1], jugueton: [2, 3] }, watchOnly: { curioso: 0.2, sociable: 0.1, tranquilo: 0.55, jugueton: 0 },
+        push: { curioso: true }, roll: [56, 44, 32], pushRoll: [24, 18], behind: 14, gameTurns: [2, 4], gameRoll: [52, 44, 36], gameWaitMs: 20000 },
+      training: { attacks: { curioso: [1, 2], sociable: [2, 3], tranquilo: [1, 2], jugueton: [3, 4] }, tryChance: { curioso: 0.5, sociable: 0.8, tranquilo: 0.35, jugueton: 1 },
+        hitFrac: 0.55, hitFracBy: {}, gapMs: 1700, observeMs: 700,
+        reach: { 'Baby I': 22, 'Baby II': 24, Rookie: 28, Champion: 32, Ultimate: 34, Mega: 38 }, heavyStages: ['Champion', 'Ultimate', 'Mega'],
+        tryMs: 30000, tryChanceAfterWatch: { curioso: 0.5, sociable: 0.7, tranquilo: 0.3, jugueton: 0.8 } },
+      plush: { nudge: { jugueton: true } },
+      pinwheel: { touch: { curioso: 0.5, sociable: 0.25, tranquilo: 0.1, jugueton: 0.5 } }
     },
     // (v1.11) Camas personales: al elegir una cama para descansar, la propia es la primera opción con
     // esta probabilidad (si está libre); si no, el orden de siempre (la más cercana).
@@ -85,7 +121,12 @@
         sniff: { alegre: 1, curiosa: 3, tranquila: 0.5 },
         ball: { alegre: 3, curiosa: 1, tranquila: 0 },
         flowers: { alegre: 2, curiosa: 2, tranquila: 1 },  // (v1.8)
-        mat: { alegre: 0.5, curiosa: 0, tranquila: 3 }     // (v1.8)
+        mat: { alegre: 0.5, curiosa: 0, tranquila: 3 },    // (v1.8)
+        ballWatch: { alegre: 0.5, curiosa: 2, tranquila: 2 }, // (v1.14)
+        training: { alegre: 3, curiosa: 1, tranquila: 0.5 },
+        trainingWatch: { alegre: 0.5, curiosa: 2, tranquila: 2 },
+        plush: { alegre: 1, curiosa: 0.5, tranquila: 2.5 },
+        pinwheel: { alegre: 0.5, curiosa: 2, tranquila: 2 }
       },
       finaleBias: { jugueton: 'alegre', sociable: 'alegre', curioso: 'curiosa', tranquilo: 'tranquila' }
     },
@@ -113,7 +154,11 @@
     sniff: { icon: 'question', anim: null, look: false }, // investigar el pasto
     ball: { icon: 'note', anim: null, look: false },      // jugar con la pelota
     flowers: { icon: 'question', anim: null, look: false }, // (v1.8) investigar las flores
-    mat: { icon: 'dots', anim: null, look: false }        // (v1.8) descansar en una manta
+    mat: { icon: 'dots', anim: null, look: false },       // (v1.8) descansar en una manta
+    company: { icon: 'dots', anim: null, look: false },   // (v1.13) quedarse junto a otra (compañía silenciosa)
+    training: { icon: 'question', anim: null, look: false }, // (v1.14) muñeco de entrenamiento
+    plush: { icon: 'love', anim: null, look: false },     // (v1.14) peluche
+    pinwheel: { icon: 'question', anim: null, look: false } // (v1.14) molinillo
   };
 
   // Rasgos (ids en GameState.PERSONALITIES). weights: probabilidad relativa de cada modo al decidir.
@@ -124,42 +169,48 @@
   // cercanos); company: prefiere un lugar donde ya hay otra mascota (si no, lo evita un poco).
   // v1.7: curioso → pastizal, juguetón → pelota y lago (chapotea más), tranquilo → árbol y patio.
   // v1.8: curioso → flores, tranquilo → mantas; wonder: cuánto le llaman la atención los microeventos.
+  // v1.13: kinds suma 'walk' (paseo juntos) y ya no se suman entre las dos: se combinan por media
+  // geométrica (ver chooseKind), así gana lo que les gusta a las dos. weights suma 'company' (ir a
+  // quedarse junto a otra que descansa) y 'follow' (acompañar un rato a otra que explora). greet:
+  // chance de saludar al cruzarse con otra.
   const PERSONALITIES = {
     curioso: {
       label: 'Curioso', hint: 'explora la granja más que las demás',
-      weights: { wander: 4, idle: 1.5, rest: 1, express: 1.2, visit: 0.7, social: 1.2 },
+      weights: { wander: 4, idle: 1.5, rest: 1, express: 1.2, visit: 0.7, company: 0.25, follow: 0.5, social: 1.2 },
       range: 1.2, linkChance: 0.35, restFactor: 1, socialCooldown: 1,
       express: [['look', 'question', 3], ['celebrate', 'question', 1]],
-      kinds: { greet: 3, play: 1, company: 1 },
-      places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6 }, far: true, company: false, wonder: 1.4
+      kinds: { greet: 3, play: 1, company: 1, walk: 2.5, ball: 1 }, greet: 0.5,
+      places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6, pelota: 0.9, peluche: 0.9, molinillo: 1.5, muneco: 0.7 }, far: true, company: false, wonder: 1.4
     },
     sociable: {
       label: 'Sociable', hint: 'busca a las demás más seguido',
-      weights: { wander: 2.5, idle: 2, rest: 1, express: 1, visit: 0.45, social: 3.5 },
+      weights: { wander: 2.5, idle: 2, rest: 1, express: 1, visit: 0.45, company: 0.9, follow: 0.9, social: 3.5 },
       range: 1, linkChance: 0.2, restFactor: 1, socialCooldown: 0.6,
       express: [['pet', 'love', 2], ['celebrate', 'love', 1]],
-      kinds: { greet: 3, play: 2, company: 2 },
-      places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9 }, far: false, company: true, wonder: 1
+      kinds: { greet: 3, play: 2, company: 2, walk: 2, ball: 2 }, greet: 0.85,
+      places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9, pelota: 1.2, peluche: 1.3, molinillo: 0.8, muneco: 0.8 }, far: false, company: true, wonder: 1
     },
     tranquilo: {
       label: 'Tranquilo', hint: 'descansa más y camina menos',
-      weights: { wander: 2.2, idle: 3, rest: 2.2, express: 0.5, visit: 0.35, social: 1.2 },
+      weights: { wander: 2.2, idle: 3, rest: 2.2, express: 0.5, visit: 0.35, company: 1.1, follow: 0.2, social: 1.2 },
       range: 0.85, linkChance: 0.1, restFactor: 1.15, socialCooldown: 1,
       express: [['pet', 'love', 1], ['look', 'dots', 1]],
-      kinds: { greet: 2, play: 0.5, company: 3 },
-      places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8 }, far: false, company: false, wonder: 0.6
+      kinds: { greet: 2, play: 0.5, company: 3, walk: 0.6, ball: 0.4 }, greet: 0.35,
+      places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8, pelota: 0.5, peluche: 1.6, molinillo: 1.3, muneco: 0.5 }, far: false, company: false, wonder: 0.6
     },
     jugueton: {
       label: 'Juguetón', hint: 'se entusiasma y juega más seguido',
-      weights: { wander: 3, idle: 2, rest: 0.5, express: 1.4, visit: 0.5, social: 2 },
+      weights: { wander: 3, idle: 2, rest: 0.5, express: 1.4, visit: 0.5, company: 0.2, follow: 0.7, social: 2 },
       range: 1, linkChance: 0.2, restFactor: 0.8, socialCooldown: 0.8,
       express: [['play', 'note', 2], ['celebrate', 'note', 2]],
-      kinds: { greet: 1.5, play: 3, company: 0.5 },
-      places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5 }, far: false, company: false, wonder: 1.1
+      kinds: { greet: 1.5, play: 3, company: 0.5, walk: 2, ball: 3 }, greet: 0.6,
+      places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5, pelota: 2.2, peluche: 0.6, molinillo: 0.7, muneco: 1.6 }, far: false, company: false, wonder: 1.1
     }
   };
-  const KIND_ICON = { greet: 'love', play: 'note', company: 'love' };
-  const KIND_ANIM = { greet: 'pet', play: 'play', company: null };
+  const KIND_ICON = { greet: 'love', play: 'note', company: 'love', walk: 'question', ball: 'note' };
+  const KIND_ANIM = { greet: 'pet', play: 'play', company: null, walk: null, ball: null };
+  // (v1.14) 'ball': jugar a pasarse la pelota de la granja (sólo si la pelota está libre y hay un tiro posible).
+  const KINDS = ['greet', 'play', 'company', 'walk', 'ball'];
 
   const traitOf = (v) => PERSONALITIES[v.pet.personality] || PERSONALITIES.curioso;
   // Quieta: idle, o el walk detenido en sheets que sólo tienen sprites de mapa (sheets viejos de DS).
@@ -184,6 +235,18 @@
     let pois = basePois; // (v1.8) más el lugar 'manta' cuando la granja tiene mantas (setMats)
     const wonderStats = { notices: 0, reactions: 0, approaches: 0 };
     stats.wonders = wonderStats;
+    // (v1.13) Little Bonds.
+    Object.assign(stats, {
+      invites: { sent: 0, accepted: 0, rejected: 0, retargets: 0, byKind: {} },
+      greetings: 0, greetPauses: 0,
+      company: { started: 0, arrived: 0, early: 0, afterReject: 0, sleeping: 0 },
+      follows: { started: 0, together: 0, ended: {} },
+      contagion: { triggered: 0, approaches: 0 },
+      toys: { kicks: 0, ballWatch: 0, games: 0, gameKicks: 0, sessions: 0, attacks: 0, light: 0, heavy: 0, soft: 0, watchers: 0, tries: 0, plush: 0, pinwheel: 0, pinwheelTouch: 0 } // (v1.14)
+    });
+    const greetAt = new Map(); // "p1|p2" → último saludo (o intento) al cruzarse
+    let nextGreetCheck = 0;
+    let allViews = [];         // las de este update (para reacciones que nacen dentro de una mascota)
 
     const rand = (a, b) => a + rnd() * (b - a);
     const span = (r) => (Array.isArray(r) ? rand(r[0], r[1]) : r);
@@ -204,6 +267,60 @@
     function available(v) {
       const s = v.pet;
       return !!v.anim && !s.dead && !s.sleeping && !s.sick && !(window.PetCore && window.PetCore.isEgg(s)) && !v.held && !v.celebrating;
+    }
+
+    // ---- Temperamento (v1.13) ----
+    // Cómo está ahora, sólo desde las estadísticas que ya existen: energía, felicidad, saciedad (en PetCore
+    // `hunger` alto = satisfecha: comer lo sube y el llamado de hambre salta en 0) y si recién despertó.
+    // Devuelve multiplicadores para los pesos de cada modo y de cada tipo de encuentro, todos dentro de
+    // CONFIG.temper [min, max]: ninguna estadística anula la personalidad. No guarda nada.
+    function temper(v, now) {
+      const s = v.pet, T = CONFIG.temper, st = v.behavior;
+      const c01 = (x) => Math.max(0, Math.min(1, x));
+      const e = Number.isFinite(s.energy) ? s.energy : 50, h = Number.isFinite(s.happiness) ? s.happiness : 50, f = Number.isFinite(s.hunger) ? s.hunger : 50;
+      const lively = c01((e - 60) / 40), tired = c01((40 - e) / 40);
+      const glad = c01((h - 60) / 40), low = c01((40 - h) / 40), peckish = c01((35 - f) / 35);
+      const woke = st && st.wokeAt != null && now - st.wokeAt < T.wokeMs ? 1 - (now - st.wokeAt) / T.wokeMs : 0;
+      const b = (x) => Math.max(T.min, Math.min(T.max, x));
+      return {
+        wander: b(1 + 0.3 * lively - 0.35 * tired - 0.3 * woke),
+        rest: b(1 + 0.5 * tired - 0.2 * lively + 0.4 * woke),
+        idle: b(1 + 0.2 * tired + 0.2 * woke),
+        express: b(1 + 0.3 * glad - 0.25 * low),
+        visit: b(1 + 0.15 * lively - 0.3 * peckish - 0.2 * tired),
+        social: b(1 + 0.15 * glad - 0.2 * peckish - 0.2 * woke),
+        company: b(1 + 0.3 * tired),
+        follow: b(1 + 0.25 * lively - 0.4 * tired - 0.3 * peckish),
+        kinds: {
+          greet: b(1 + 0.15 * glad),
+          play: b(1 + 0.3 * lively - 0.5 * tired - 0.3 * peckish - 0.3 * woke),
+          company: b(1 + 0.3 * tired),
+          walk: b(1 + 0.2 * lively - 0.4 * tired - 0.3 * peckish),
+          ball: b(1 + 0.3 * lively - 0.5 * tired - 0.3 * peckish - 0.3 * woke) // (v1.14) como jugar
+        }
+      };
+    }
+    // Cuánto le gusta ahora un tipo de encuentro: rasgo × temperamento.
+    // (Un tipo sin multiplicador de temperamento vale 1: un tipo nuevo nunca deja el sorteo en NaN.)
+    const kindPref = (v, kind, now) => (traitOf(v).kinds[kind] || 0) * (temper(v, now).kinds[kind] ?? 1);
+    // (v1.13) Compatibilidad: el tipo se elige por la media geométrica de lo que le gusta a cada una, así
+    // gana lo que les gusta a las dos (dos juguetonas juegan, dos tranquilas se hacen compañía) y una
+    // actividad que una de las dos casi no quiere pesa poco aunque a la otra le encante.
+    function chooseKind(a, b, now) {
+      // (v1.14) Pasarse la pelota sólo si la pelota existe y está libre (quieta, sin nadie usándola ni agarrada).
+      const ball = toyOf('ball'), ballFree = !!(ball && !ball.roll && !ball.moving && !ball.back && !ballInGame() && !toyInUse('ball', allViews));
+      return pickWeighted(KINDS.map((k) => [k, k === 'ball' && !ballFree ? 0 : Math.sqrt(kindPref(a, k, now) * kindPref(b, k, now))]));
+    }
+    // Probabilidad de que B acepte una invitación: su gusto por la actividad (relativo a lo que más le
+    // gusta), su temperamento, lo que está haciendo y la compatibilidad con A. Siempre entre 0,08 y 0,95.
+    function acceptChance(a, b, kind, now) {
+      const tb = traitOf(b), max = Math.max(...KINDS.map((k) => tb.kinds[k] || 0)) || 1;
+      const pref = Math.min(1, kindPref(b, kind, now) / max);
+      const compat = Math.sqrt(kindPref(a, kind, now) * kindPref(b, kind, now)) / max;
+      let p = (0.2 + 0.7 * pref) * (0.75 + 0.25 * Math.min(1, compat));
+      const sb = state(b, now);
+      if ((sb.mode === 'rest' || (sb.visit && sb.visit.phase === 'stay')) && (kind === 'play' || kind === 'walk')) p *= 0.75; // descansando: menos ganas de moverse
+      return Math.max(0.08, Math.min(0.95, p));
     }
 
     function react(v, icon, now, delay) {
@@ -244,6 +361,13 @@
     // Deja de caminar y queda quieta hasta la próxima decisión.
     function settle(v, now, pauseMs) {
       const st = state(v, now);
+      // Cortada en medio de una rampa (interrupción, evolución, un cuidado desde el panel…): sin ruta
+      // quedaría fuera de lo transitable. Se apoya en el punto transitable más cercano, como al soltarla.
+      if (v.agent.path.length && !nav.walkable(v.agent.x, v.agent.y, v.agent.zone) && nav.snap) {
+        const p = nav.snap(v.agent.x, v.agent.y);
+        Object.assign(v.agent, { x: p.x, y: p.y, zone: p.zone });
+        onMove(v);
+      }
       v.agent.path = [];
       v.walking = false;
       if (v.acting) endAct(v);
@@ -252,6 +376,9 @@
       if (st.visit && st.visit.phase === 'go') stats.visits.cancelled++; // cortada en el camino
       endActivity(v, st);
       st.visit = null;
+      // (v1.13) Cortar a una que acompañaba a otra termina el paseo; y nada de pausas de saludo pendientes.
+      if (st.follow) { st.follow = null; stats.follows.ended.interrupted = (stats.follows.ended.interrupted || 0) + 1; }
+      st.pauseUntil = null;
       v.nextWalkAt = now + (pauseMs != null ? pauseMs : span(CONFIG.idleMs));
       st.lookAt = facingOf(v) && rnd() < 0.5 ? now + rand(800, 2500) : null;
     }
@@ -419,7 +546,7 @@
     // ¿B puede recibir un encuentro ahora? Quieta, libre, sin cooldown, no la misma pareja recién.
     function canMeet(a, b, now) {
       const sb = state(b, now);
-      return b !== a && available(b) && !sb.encounter && !b.walking && !b.acting && now >= sb.socialReadyAt
+      return b !== a && available(b) && !sb.encounter && !sb.invitedBy && !b.walking && !b.acting && now >= sb.socialReadyAt
         && now - (pairAt.get(pairKey(a, b)) ?? -Infinity) >= CONFIG.social.pairCooldownMs;
     }
 
@@ -452,6 +579,12 @@
     function spotTaken(slot, poi, v, views) {
       // (v1.11) Una cama que alguien está moviendo no se elige como destino (ver farmScreen: bed drag).
       if (slot.mat && slot.mat.moving) return true;
+      // (v1.14) Un juguete agarrado, rodando o (pelota, muñeco) en uso por otra no se elige.
+      if (poi.toy) {
+        const t = toyOf(poi.toy);
+        if (!t || t.moving || t.back || t.roll) return true;
+        if (poi.single && (views.some((o) => o !== v && o.behavior && o.behavior.visit && o.behavior.visit.poi === poi) || (poi.toy === 'ball' && ballInGame()))) return true;
+      }
       return views.some((o) => o !== v && (
         (o.behavior && o.behavior.visit && o.behavior.visit.slot === slot)
         || (!o.walking && o.agent.zone === poi.zone && Math.hypot(o.agent.x - slot.x, o.agent.y - slot.y) < CONFIG.visit.spotTaken)));
@@ -475,6 +608,7 @@
         if (skipHere && Math.hypot(slot.x - a.x, slot.y - a.y) < CONFIG.visit.here) continue;
         let spot = slot.exact ? { x: slot.x, y: slot.y, zone: poi.zone } : { x: slot.x + rand(-jx, jx), y: slot.y + rand(-jy, jy), zone: poi.zone };
         if (!nav.walkable(spot.x, spot.y, spot.zone) || !nav.segmentClear(slot.x, slot.y, spot.x, spot.y, [poi.zone])) spot = { x: slot.x, y: slot.y, zone: poi.zone };
+        if (poi.spotFor) spot = poi.spotFor(v, slot) || spot; // (v1.14) el muñeco: a la distancia de su tamaño
         const path = route(a, spot);
         if (path && path.length && segLen(path, a) <= reach) return { slot, spot, path };
       }
@@ -490,7 +624,8 @@
       const t = traitOf(v), a = v.agent;
       const others = views.filter((o) => o !== v);
       const near = (p, o) => spotsOf(p).some((s) => Math.hypot(o.agent.x - s.x, o.agent.y - s.y) < CONFIG.visit.company);
-      const scored = (only ? pois.filter((p) => p.id === only) : pois).map((p) => {
+      const all = allPois();
+      const scored = (only ? all.filter((p) => p.id === only) : all).map((p) => {
         // (v1.8) Un lugar repartido por el mapa está "a media distancia" desde cualquier lado.
         const d = p.spread ? CONFIG.visit.spreadDist : Math.hypot(p.x - a.x, p.y - a.y);
         if (!only && !p.spread && spotsOf(p).some((s) => Math.hypot(s.x - a.x, s.y - a.y) < CONFIG.visit.here)) return [p, 0];
@@ -516,7 +651,7 @@
       const st = state(v, now);
       st.mode = 'visit';
       st.lookAt = null;
-      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, inspect: plan.inspect || null, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
+      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, inspect: plan.inspect || null, company: plan.company || null, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
       stats.visits.started++;
       v.agent.path = plan.path;
       v.walking = true;
@@ -568,9 +703,124 @@
       react(v, 'question', now, 300);
     }
 
+    // ---- Compañía silenciosa (v1.13) ----
+    // Va a quedarse un rato junto a otra que descansa, contempla, está bajo el árbol, en su cama o
+    // durmiendo. No la despierta, no corta lo que hace, no ocupa su cama ni se le pone encima: se para a
+    // un costado (CONFIG.company.ring), mirándola, y se va cuando termina su rato o cuando la otra se va.
+    // Es una visita a un lugar propio ('compania') que nombra a la otra en visit.company.target.
+    const companyPoi = (zone) => ({ id: 'compania', name: 'Compañía', zone, activity: 'company', stayMs: CONFIG.company.stayMs });
+    // ¿Está tranquila (para hacerle compañía)? Durmiendo, descansando o en una actividad tranquila.
+    function calm(o, now) {
+      const so = state(o, now);
+      if (o.pet.dead || o.walking || so.encounter || o.celebrating || o.held || !o.anim) return false;
+      if (o.pet.sleeping) return true;
+      if (so.mode === 'rest') return true;
+      const vis = so.visit;
+      return !!(vis && vis.phase === 'stay' && !vis.company && CONFIG.company.calm.includes(vis.poi.activity));
+    }
+    const companionOf = (o, views, except) => views.find((x) => x !== except && x.behavior && x.behavior.visit && x.behavior.visit.company && x.behavior.visit.company.target === o);
+    // Punto junto a `o`: transitable, con el paso libre desde ella, lejos de las otras mascotas y de las camas.
+    function besideSpot(v, o, views, ring, reach) {
+      const C = CONFIG.company, O = o.agent;
+      const beds = MAT_POI.spots || [];
+      for (const [dx, dy] of ring) {
+        const side = Math.sign(v.agent.x - O.x) || 1;
+        const p = { x: O.x + dx * side, y: O.y + dy, zone: O.zone };
+        if (!nav.walkable(p.x, p.y, p.zone) || !nav.segmentClear(O.x, O.y, p.x, p.y, [O.zone])) continue;
+        if (views.some((x) => x !== v && x !== o && Math.hypot(x.agent.x - p.x, x.agent.y - p.y) < C.spacing)) continue;
+        if (beds.some((s) => Math.hypot(s.x - p.x, s.y - p.y) < C.bedGap)) continue;
+        const path = route(v.agent, p);
+        if (path && path.length && segLen(path, v.agent) <= reach) return { spot: p, path };
+      }
+      return null;
+    }
+    function planCompany(v, views, now, only) {
+      const cands = (only ? [only] : views).filter((o) => o !== v && calm(o, now) && !companionOf(o, views, v))
+        .sort((p, q) => Math.hypot(p.agent.x - v.agent.x, p.agent.y - v.agent.y) - Math.hypot(q.agent.x - v.agent.x, q.agent.y - v.agent.y));
+      for (const o of cands.slice(0, 2)) {
+        const got = besideSpot(v, o, views, CONFIG.company.ring, only ? Infinity : CONFIG.company.reach);
+        if (got) return { poi: companyPoi(o.agent.zone), slot: got.spot, spot: got.spot, path: got.path, company: { target: o } };
+      }
+      return null;
+    }
+    // Llegó junto a la otra (o se queda donde está, tras un rechazo): quieta, mirándola, un rato.
+    function companyStay(v, target, now, slot) {
+      const st = state(v, now), poi = companyPoi(v.agent.zone);
+      const stay = span(CONFIG.company.stayMs);
+      st.visit = null;
+      settle(v, now, stay);
+      st.mode = 'visit';
+      st.visit = { poi, slot: slot || { x: v.agent.x, y: v.agent.y }, phase: 'stay', until: now + stay, company: { target } };
+      st.lookAt = null;
+      faceToward(v, target.agent.x);
+      react(v, v.pet.personality === 'sociable' ? 'love' : 'dots', now, 600);
+      stats.company.arrived++;
+      if (target.pet.sleeping) stats.company.sleeping++;
+    }
+    // Durante la estadía: si la otra se fue (camina, se alejó, ya no está), se va al rato.
+    function checkCompany(v, now, views) {
+      const st = state(v, now), vis = st.visit;
+      if (!vis || !vis.company || vis.phase !== 'stay' || vis.leaving) return;
+      const o = vis.company.target;
+      const gone = !views.includes(o) || o.pet.dead || o.walking || Math.hypot(o.agent.x - v.agent.x, o.agent.y - v.agent.y) > CONFIG.company.leaveDist;
+      if (!gone) return;
+      vis.leaving = true;
+      vis.until = Math.min(vis.until, now + 1200);
+      v.nextWalkAt = vis.until;
+      stats.company.early++;
+    }
+
+    // ---- Curiosidad contagiosa (v1.13) ----
+    // Una descubrió algo (un microevento, las flores, el pasto, el agua): otra cercana y libre puede verla
+    // y acercarse a mirar también. Una sola por descubrimiento y la que se contagia no contagia a nadie
+    // (no hay cadenas). Respeta distancia, rasgo, temperamento, disponibilidad y cooldowns.
+    function contagion(src, at, views, now, exclude) {
+      const C = CONFIG.curiosity, ss = state(src, now);
+      if (now < (ss.contagionReadyAt || 0)) return null;
+      ss.contagionReadyAt = now + C.cooldownMs;
+      const dist = (o) => Math.hypot(o.agent.x - src.agent.x, o.agent.y - src.agent.y);
+      const cands = views.filter((o) => {
+        if (o === src || (exclude && exclude.includes(o)) || !available(o) || o.walking || o.acting) return false;
+        const so = state(o, now);
+        return !so.encounter && !so.invitedBy && !so.visit && !so.follow && (so.mode === 'idle' || so.mode === 'rest' || so.mode === 'express')
+          && now >= (so.wonderReadyAt || 0) && dist(o) <= C.reach;
+      }).sort((p, q) => dist(p) - dist(q));
+      for (const o of cands) {
+        const t = temper(o, now), p = (C.chance[o.pet.personality] ?? 0.4) * Math.min(1.3, (t.wander + t.express) / 2);
+        if (rnd() >= p) continue;
+        const so = state(o, now);
+        settle(o, now, span(C.watchMs) + 400);
+        so.mode = 'express';
+        so.lookAt = null;
+        so.wonderReadyAt = now + CONFIG.wonder.cooldownMs; // la que se contagió no vuelve a reaccionar enseguida
+        so.contagionReadyAt = now + C.cooldownMs;           // ni contagia a otra (sin cadenas)
+        faceToward(o, at.x);
+        react(o, 'question', now, 400);
+        stats.contagion.triggered++;
+        const d = Math.hypot(at.x - o.agent.x, at.y - o.agent.y);
+        if (d > C.approachMin && rnd() < C.approach) {
+          const k = Math.min(C.approachPx, d - C.approachMin + 6) / d;
+          const q = { x: o.agent.x + (at.x - o.agent.x) * k, y: o.agent.y + (at.y - o.agent.y) * k * 0.6 };
+          if (nav.walkable(q.x, q.y, o.agent.zone) && nav.segmentClear(o.agent.x, o.agent.y, q.x, q.y, [o.agent.zone])) {
+            o.agent.path = [{ x: q.x, y: q.y, zone: o.agent.zone }];
+            o.walking = true;
+            so.mode = 'wander'; // al llegar queda quieta mirando (settle)
+            o.anim.play('walk');
+            stats.contagion.approaches++;
+          }
+        }
+        return o;
+      }
+      return null;
+    }
+
     // Llegó: se queda su rato con la actividad del lugar.
     function arrive(v, now) {
       if (state(v, now).visit && state(v, now).visit.inspect) return inspectArrive(v, now);
+      if (state(v, now).visit && state(v, now).visit.company) {
+        stats.visits.arrived++; // (no es un lugar del mapa: no va en byPoi; ver stats.company)
+        return companyStay(v, state(v, now).visit.company.target, now, state(v, now).visit.slot);
+      }
       const st = state(v, now), poi = st.visit.poi, slot = st.visit.slot || poi, variant = st.visit.variant, manual = st.visit.manual, act0 = ACTIVITY[poi.activity] || ACTIVITY.watch;
       const stay = span(poi.stayMs) * (poi.activity === 'rest' || poi.activity === 'mat' ? traitOf(v).restFactor : 1);
       st.visit = null;      // (llegó: no cuenta como cancelada)
@@ -586,6 +836,10 @@
       if (act0.anim) act(v, act0.anim, 2, now);
       st.visit.script = scriptFor(v, poi, now, { variant, manual, until: st.visit.until, slot });
       if (st.visit.script) stats.activities[st.visit.script.kind] = (stats.activities[st.visit.script.kind] || 0) + 1;
+      // (v1.13) Descubrir algo (el pasto, las flores, el agua) puede despertar la curiosidad de otra cercana.
+      const curious = { pinwheel: () => toyOf('pinwheel'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
+      const at = curious[poi.activity] && curious[poi.activity]();
+      if (at && !manual) contagion(v, at, allViews, now);
     }
 
     // ---- Actividades (v1.7) ----
@@ -615,6 +869,9 @@
     }
     function removeFx(e) { if (fx && e) fx.remove(e); }
     function endActivity(v, st) {
+      // (v1.14) Si su pelota iba rodando, queda donde iba (no se duplica ni desaparece) y se guarda.
+      const sc = st && st.visit && st.visit.script, ball = sc && sc.kind === 'ball' ? toyOf('ball') : null;
+      if (ball && TOYS().settleBall(ball)) toyMoved(ball);
       if (st && st.visit && st.visit.script && fx) fx.clear(v.pet.id);
       if (st && st.visit) st.visit.script = null; // con él se van sus pasos y sus sonidos pendientes
     }
@@ -732,6 +989,9 @@
         return done('rest');
       }
       if (poi.activity === 'ball') return ballScript(v, now, sc, slot);
+      if (poi.activity === 'training') return trainingScript(v, now, sc);   // (v1.14)
+      if (poi.activity === 'plush') return plushScript(v, now, sc);
+      if (poi.activity === 'pinwheel') return pinwheelScript(v, now, sc);
       if (poi.activity === 'flowers') {
         // (v1.8) Llega al lado de la mata mirándola (anticipación), la investiga (el pasto de la mata
         // se mueve con un roce suave) y después la "huele" contenta: pet, o celebrate si la especie
@@ -755,78 +1015,159 @@
       return null;
     }
 
-    // Pelota: aparece a sus pies, la mira (preparación) y la patea: en el contacto, polvo y arranca a
-    // rodar en línea recta sobre suelo transitable (sin pasar por obstáculos, agua ni otras zonas).
-    // Al detenerse rebota con polvo y su sonido, la alcanza caminando, festeja con la reacción final
-    // y la pelota se va. Si no hay lugar para el tiro, la estadía queda sin pelota.
-    // (v1.7.2) Ni el tiro ni el lugar donde queda pasan cerca de otro punto de interacción (de éste o
-    // de otro lugar): ahí puede haber otra mascota. Primero hacia donde mira, del más largo al más corto.
+    // (v1.14) Pelota de la granja: existe siempre (world/farmToys.js). La mascota llega a un costado (el punto
+    // de uso desde donde hay un tiro), la mira (preparación) y la patea: en el contacto, polvo y la pelota sale
+    // rodando en línea recta por suelo válido (sin agua, obstáculos, camas, otros juguetes ni la entrada de una
+    // rampa: FarmToys.rollClear). Al detenerse rebota con polvo y su sonido y queda ahí, donde se guarda. La
+    // mascota la alcanza y, según su rasgo, la vuelve a patear (juguetona), la empuja apenas (curiosa) o sólo la
+    // mira (tranquila). Si no hay tiro posible, la observa y sigue. Sin aparecer ni desaparecer.
     function ballScript(v, now, sc, slot) {
-      const a = v.agent, C = CONFIG.activity, s0 = facingSign(v);
-      const otherSpots = pois.flatMap(spotsOf).filter((s) => s !== slot);
-      const clearOfSpots = (p, q) => otherSpots.every((s) => segDist(s, p, q) >= C.ballSpotGap);
-      let plan = null;
-      for (const sg of [s0, -s0]) {
-        for (const len of C.ballRoll) {
-          const b = { x: a.x + sg * C.footGap, y: a.y + 1 }, t = { x: b.x + sg * len, y: b.y + Math.round(rand(-5, 5)) };
-          const beside = { x: t.x - sg * C.ballBeside, y: t.y };
-          if ([b, t, beside].every((p) => nav.walkable(p.x, p.y, a.zone)) && nav.segmentClear(a.x, a.y, t.x, t.y, [a.zone])
-            && nav.segmentClear(a.x, a.y, beside.x, beside.y, [a.zone]) && clearOfSpots(b, t)) { plan = { b, t, beside, sg }; break; }
-        }
-        if (plan) break;
+      const ball = toyOf('ball'), C = CONFIG.toys.ball, A = CONFIG.activity.anticipateMs, KC = CONFIG.activity.kickContactMs;
+      if (!ball || ball.roll || !slot || !TOYS()) return null;
+      const p = v.pet.personality;
+      faceToward(v, ball.x);
+      if (!slot.dir || rnd() < (C.watchOnly[p] || 0)) { // sin tiro posible desde acá, o sólo quiere mirarla
+        // Sólo la mira un rato, quieta a su lado.
+        sc.steps.push({ at: now + A + 300, run: (t) => react(v, p === 'tranquilo' ? 'dots' : 'question', t) });
+        sc.steps.push({ at: now + 3200, run: (t) => finale(v, sc, t) });
+        sc.kind = 'ballWatch';
+        stats.toys.ballWatch++;
+        return sc;
       }
-      if (!plan) return null;
-      const { b, t: T, beside, sg } = plan;
-      faceToward(v, b.x);
-      Object.assign(sc, { kind: 'ball', ball: null, kickAt: null, roll: null, chase: false, byeAt: null });
-      sc.ball = spawnFx(v, 'ball.bouncing', b.x, b.y, now + C.anticipateMs);
-      // Preparación: quieta mirando la pelota y, ~800 ms después, la patada (celebrate).
-      sc.steps.push({ at: now + 1100, run: (t) => {
-        faceToward(v, b.x);
+      const lens = C.push[p] ? C.pushRoll : C.roll.concat(C.pushRoll); // si no hay tiro largo, uno corto
+      Object.assign(sc, { kind: 'ball', kicks: 0, max: Math.round(span(C.kicks[p] || [1, 2])), phase: 'prep', at: now + 1100, dir: slot.dir });
+      const shoot = (t) => {
+        const to = ballTarget(ball, sc.dir, lens);
+        if (!to) { sc.phase = 'end'; finale(v, sc, t); return; }
+        faceToward(v, ball.x);
         act(v, 'celebrate', 1, t);
-        sc.kickAt = t + C.kickContactMs;
-        spawnFx(v, 'ground.dustPuff', b.x, b.y, sc.kickAt);
-      } });
+        const hit = t + KC;
+        spawnFx(v, 'ground.dustPuff', ball.x, ball.y, hit);
+        TOYS().kick(ball, to, hit);
+        sc.kicks++; sc.phase = 'roll';
+        stats.toys.kicks++;
+      };
       sc.tick = (t) => {
-        if (sc.kickAt != null && t >= sc.kickAt) {
-          // Contacto: la pelota sale rodando desde el mismo instante que el polvo.
-          const k0 = sc.kickAt;
-          sc.kickAt = null;
-          removeFx(sc.ball);
-          sc.ball = spawnFx(v, 'ball.rolling', b.x, b.y, k0, { flip: sg < 0 });
-          sc.roll = { start: k0, dur: (Math.hypot(T.x - b.x, T.y - b.y) / C.ballSpeed) * 1000 };
-        }
-        if (sc.roll) {
-          const k = Math.min(1, (t - sc.roll.start) / sc.roll.dur);
-          if (sc.ball) { sc.ball.x = b.x + (T.x - b.x) * k; sc.ball.y = b.y + (T.y - b.y) * k; }
-          if (k < 1) return;
-          sc.roll = null;
-          // Rebote al detenerse: pelota, polvo y sonido en el mismo instante.
-          removeFx(sc.ball);
-          sc.ball = spawnFx(v, 'ball.bouncing', T.x, T.y, t);
-          spawnFx(v, 'ground.dustPuff', T.x, T.y, t);
-          cue(sc, 'ballBounce', t, T.x, T.y);
-          // La alcanza caminando (un tramo recto ya verificado).
-          v.agent.path = [{ x: beside.x, y: beside.y, zone: a.zone }];
-          v.walking = true;
-          v.anim.play('walk');
-          sc.chase = true;
-          return;
-        }
-        if (sc.chase && !v.walking) {
-          sc.chase = false;
-          faceToward(v, T.x);
-          act(v, 'celebrate', 1, t);
-          finale(v, sc, t);
-          sc.byeAt = t + C.ballByeMs;
-        }
-        if (sc.byeAt && t >= sc.byeAt) {
-          sc.byeAt = null;
-          removeFx(sc.ball);
-          sc.ball = null;
-          spawnFx(v, 'ground.dustPuff', T.x, T.y, t);
+        if (sc.phase === 'prep' && t >= sc.at) shoot(t);
+        else if (sc.phase === 'roll' && !ball.roll) {
+          // Se detuvo: rebote con polvo y sonido en el mismo instante. La alcanza caminando.
+          spawnFx(v, 'ground.dustPuff', ball.x, ball.y, t);
+          cue(sc, 'ballBounce', t, ball.x, ball.y);
+          // ¿Otro tiro? Si para el mismo lado ya no hay, la rodea y patea hacia el otro; si no hay ninguno, termina.
+          let again = sc.kicks < sc.max;
+          if (again && !ballTarget(ball, sc.dir, lens, { dy: 0 })) {
+            if (ballTarget(ball, -sc.dir, lens, { dy: 0 })) sc.dir = -sc.dir; else again = false;
+          }
+          const goal = { x: ball.x - sc.dir * (again ? C.behind : C.behind + 2), y: ball.y + 1, zone: v.agent.zone };
+          // Del otro lado de la pelota: la rodea por abajo (sin pasarle por encima) si ese desvío es transitable.
+          const around = { x: ball.x, y: ball.y + 12, zone: goal.zone };
+          const crosses = Math.sign(v.agent.x - ball.x) !== Math.sign(goal.x - ball.x);
+          const clear = (p, q) => nav.walkable(q.x, q.y, q.zone) && nav.segmentClear(p.x, p.y, q.x, q.y, [q.zone]);
+          if (crosses && clear(v.agent, around) && clear(around, goal)) { v.agent.path = [around, goal]; v.walking = true; v.anim.play('walk'); }
+          else if (clear(v.agent, goal)) { v.agent.path = [goal]; v.walking = true; v.anim.play('walk'); }
+          sc.phase = again ? 'chase' : 'chaseEnd';
+        } else if ((sc.phase === 'chase' || sc.phase === 'chaseEnd') && !v.walking) {
+          faceToward(v, ball.x);
+          if (sc.phase === 'chase') { sc.phase = 'prep'; sc.at = t + A + 400; }
+          else { sc.phase = 'end'; act(v, 'celebrate', 1, t); finale(v, sc, t); }
         }
       };
+      return sc;
+    }
+
+    // (v1.14) Muñeco de entrenamiento: llega a la distancia de su tamaño, mira el blanco y ataca con su
+    // animación `attack` 1–4 veces (según el rasgo), con pausas. Cada ataque produce un único impacto, en el
+    // momento del golpe dentro de la animación (attackHitMs), no al empezar: el muñeco se inclina lejos de quien
+    // pega (hoja espejada si pega desde la derecha), un destello chico y un golpe amortiguado (suave hasta Rookie,
+    // fuerte desde Champion). Después se balancea y vuelve solo a su lugar. Sin attack usable (o si no le dan
+    // ganas), lo observa y a veces lo empuja suave. No toca ninguna estadística.
+    function attackHitMs(v) {
+      const C = CONFIG.toys.training, f = v.frames || {};
+      const n = Array.isArray(f.attack) && f.attack.length ? f.attack.length : 4;
+      const fps = (f.fps && f.fps.attack) || (window.SpriteTiming ? window.SpriteTiming.fpsFor(f, 'attack') : 8);
+      return ((n * 1000) / fps) * (C.hitFracBy[v.pet.species] ?? C.hitFrac);
+    }
+    function trainingScript(v, now, sc) {
+      const d = toyOf('dummy'), C = CONFIG.toys.training, A = CONFIG.activity.anticipateMs;
+      if (!d || !TOYS()) return null;
+      const p = v.pet.personality, canAttack = !!(v.usable && v.usable.has('attack'));
+      faceToward(v, d.x);
+      const fromRight = v.agent.x > d.x; // los impactos de la hoja entran desde la izquierda: desde la derecha, espejados
+      const heavy = C.heavyStages.includes(v.pet.stage);
+      const n = canAttack && rnd() < (C.tryChance[p] ?? 0.5) ? Math.round(span(C.attacks[p] || [1, 2])) : 0;
+      const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      sc.hits = [];
+      step(A, (t) => react(v, n ? (p === 'jugueton' ? 'note' : 'question') : (p === 'tranquilo' ? 'dots' : 'question'), t));
+      const hitMs = attackHitMs(v);
+      for (let i = 0; i < n; i++) {
+        step(A + C.observeMs + i * C.gapMs, (t) => {
+          faceToward(v, d.x);
+          act(v, 'attack', 1, t);
+          const hit = t + hitMs;
+          sc.hits.push({ start: t, hit });
+          TOYS().play(d, heavy ? 'heavy' : 'light', hit, { flip: fromRight });
+          spawnFx(v, heavy ? 'training.heavy' : 'training.light', d.x + (fromRight ? 9 : -9), d.y - 26, hit, { flip: fromRight });
+          cue(sc, heavy ? 'trainingHitHeavy' : 'trainingHitSoft', hit, d.x, d.y);
+          stats.toys.attacks++; stats.toys[heavy ? 'heavy' : 'light']++;
+          if (i === 0) watchTraining(v, d, t); // otra cercana puede mirar (y probar después)
+        });
+      }
+      if (!n) {
+        // Lo observa; a veces lo empuja suave (con la mano) y el muñeco se balancea un poco.
+        if (v.usable && v.usable.has('pet') && rnd() < 0.5) step(A + 1200, (t) => { faceToward(v, d.x); act(v, 'pet', 1, t); TOYS().play(d, 'sway', t + 300, { flip: fromRight }); stats.toys.soft++; });
+        step(A + 3200, (t) => finale(v, sc, t));
+        sc.kind = 'trainingWatch';
+      } else {
+        step(A + C.observeMs + (n - 1) * C.gapMs + 1200, (t) => finale(v, sc, t));
+        sc.kind = 'training';
+      }
+      sc.steps.sort((x, y) => x.at - y.at);
+      stats.toys.sessions++;
+      return sc;
+    }
+    // Una que mira entrenar puede querer probar cuando quede libre (st.tryToy, ver decide).
+    function watchTraining(v, d, now) {
+      const o = contagion(v, d, allViews, now);
+      if (!o) return;
+      state(o, now).tryToy = { id: 'muneco', until: now + CONFIG.toys.training.tryMs };
+      stats.toys.watchers++;
+    }
+    // (v1.14) Peluche: lo mira, lo acaricia (el peluche se comprime) o, juguetona, lo empuja (se mece); un sonido
+    // suave de tela. Tranquila y sociable lo vuelven a abrazar y se quedan cerca. No está vivo: no respira ni parpadea.
+    function plushScript(v, now, sc) {
+      const t0 = toyOf('plush'), A = CONFIG.activity.anticipateMs, p = v.pet.personality;
+      if (!t0 || !TOYS()) return null;
+      faceToward(v, t0.x);
+      const right = v.agent.x > t0.x, nudge = !!CONFIG.toys.plush.nudge[p];
+      const touch = (snd) => (t) => {
+        faceToward(v, t0.x);
+        act(v, 'pet', 1, t);
+        const c = t + 250;
+        TOYS().play(t0, nudge ? 'nudge' : 'squeeze', c, { flip: right });
+        if (snd) cue(sc, 'matSettle', c, t0.x, t0.y);
+        stats.toys.plush++;
+      };
+      sc.steps.push({ at: now + A + 300, run: touch(true) });
+      if (p === 'tranquilo' || p === 'sociable') sc.steps.push({ at: now + A + 4200, run: touch(false) });
+      sc.steps.push({ at: now + A + 2600, run: (t) => finale(v, sc, t) });
+      sc.steps.sort((x, y) => x.at - y.at);
+      sc.kind = 'plush';
+      return sc;
+    }
+    // (v1.14) Molinillo: lo contempla (gira solo, más rápido con el viento: farmEvents.gustAt) y, a veces, lo toca
+    // y el molinillo se sacude y vuelve a su giro. Sin sonido propio.
+    function pinwheelScript(v, now, sc) {
+      const w = toyOf('pinwheel'), A = CONFIG.activity.anticipateMs, p = v.pet.personality;
+      if (!w || !TOYS()) return null;
+      faceToward(v, w.x);
+      const right = v.agent.x > w.x;
+      if (rnd() < (CONFIG.toys.pinwheel.touch[p] ?? 0.2)) {
+        sc.steps.push({ at: now + A + 1200, run: (t) => { faceToward(v, w.x); act(v, 'pet', 1, t); TOYS().play(w, 'contact', t + 250, { flip: right }); stats.toys.pinwheelTouch++; } });
+      }
+      sc.steps.push({ at: now + A + 3500, run: (t) => finale(v, sc, t) });
+      sc.steps.sort((x, y) => x.at - y.at);
+      sc.kind = 'pinwheel';
+      stats.toys.pinwheel++;
       return sc;
     }
 
@@ -840,35 +1181,47 @@
 
     // ---- Encuentros ----
 
-    function begin(a, found, now, kind) {
+    // (v1.13) Invitación: A elige a B y una actividad que les guste a las dos (chooseKind) y camina hasta
+    // ella. B NO deja lo que hace mientras A viene: sólo queda reservada (st.encounter) para que nadie más
+    // la elija ni ella busque a otra. Al llegar, A revalida: si B sigue ahí, la invita (phase 'invite');
+    // si B se corrió un poco y está quieta, A se reubica una vez; si no, se cancela. B responde según su
+    // gusto, temperamento y la compatibilidad (acceptChance): acepta (se encuentran como siempre, o salen a
+    // pasear juntas) o rechaza (puntos suspensivos y cada una sigue; sin penalidad, con cooldown).
+    // forced: encuentros pedidos desde el panel admin o las pruebas (answer: 'accept' por defecto).
+    function begin(a, found, now, kind, answer) {
       const { b, spot, path } = found;
-      const ta = traitOf(a), tb = traitOf(b);
-      kind = kind || pickWeighted(['greet', 'play', 'company'].map((k) => [k, ta.kinds[k] + tb.kinds[k]]));
+      kind = kind || chooseKind(a, b, now) || 'greet';
       const enc = {
-        a, b, kind, phase: 'approach', spot, startedAt: now,
+        a, b, kind, phase: 'approach', spot, startedAt: now, answer: answer || null, retargets: 0,
         deadline: now + (segLen(path, a.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.social.approachExtraMs,
         bPos: { x: b.agent.x, y: b.agent.y }
       };
       encounters.add(enc);
       stats.started++;
-      for (const v of [a, b]) { const st = state(v, now); st.encounter = enc; st.mode = 'social'; st.lookAt = null; }
-      settle(b, now, 0);
-      state(b, now).mode = 'social';
-      face(b, a);
+      const sa = state(a, now);
+      sa.encounter = enc; sa.mode = 'social'; sa.lookAt = null;
+      state(b, now).invitedBy = enc; // reservada (no es parte del encuentro todavía): sigue con lo suyo
       a.agent.path = path;
       a.walking = true;
       a.anim.play('walk');
       return enc;
     }
 
+    // A participa desde el principio; B, desde que acepta (phase 'meet'). Mientras A se acerca y mientras
+    // la invita, B sólo está reservada (invitedBy): al cortarse no se la toca (sigue con lo suyo).
+    const engaged = (enc, v) => v === enc.a || enc.phase === 'meet' || enc.phase === 'game';
+
     function finish(enc, now, completed, reason) {
       if (!encounters.delete(enc)) return;
+      if (enc.game) { const ball = toyOf('ball'); if (ball && TOYS().settleBall(ball)) toyMoved(ball); if (fx) fx.clear(enc.game.owner); } // (v1.14)
       pairAt.set(pairKey(enc.a, enc.b), now);
       if (completed) stats.completed++;
       else { stats.cancelled++; stats.cancelReasons[reason] = (stats.cancelReasons[reason] || 0) + 1; }
       [enc.a, enc.b].forEach((v, i) => {
         const st = state(v, now);
-        st.encounter = null;
+        if (st.encounter === enc) st.encounter = null;
+        if (st.invitedBy === enc) st.invitedBy = null;
+        if (!engaged(enc, v)) return; // B reservada: no se la mueve ni se le da cooldown
         // Las dos no arrancan a la vez; la que no podía seguir (dormida, arrastrada…) queda como está.
         if (available(v)) settle(v, now, span(CONFIG.idleMs) + i * 900);
         else { v.agent.path = []; v.walking = false; if (v.acting) { v.actToken = null; v.acting = false; } st.mode = 'idle'; }
@@ -878,32 +1231,345 @@
       if (completed) onSocial(enc.a, enc.b, enc.kind);
     }
 
+    // B respondió que no: puntos suspensivos y cada una sigue con lo suyo. B no se mueve ni pierde su
+    // actividad; A, a veces (según su rasgo), se queda igual a su lado en silencio si B está tranquila.
+    function reject(enc, now) {
+      const { a, b } = enc;
+      encounters.delete(enc);
+      pairAt.set(pairKey(a, b), now);
+      stats.invites.rejected++;
+      const sa = state(a, now), sb = state(b, now);
+      sa.encounter = null; sb.encounter = null; sb.invitedBy = null;
+      react(b, 'dots', now);
+      sb.socialReadyAt = Math.max(sb.socialReadyAt, now + CONFIG.social.cancelCooldownMs);
+      sa.socialReadyAt = Math.max(sa.socialReadyAt, now + CONFIG.social.rejectCooldownMs);
+      // B vuelve a lo suyo: si estaba de visita, la sigue; si no, decide en un rato.
+      if (!sb.visit) { sb.mode = sb.mode === 'social' ? 'idle' : sb.mode; b.nextWalkAt = Math.max(b.nextWalkAt, now + 1500); }
+      const onBed = (MAT_POI.spots || []).some((sl) => Math.hypot(sl.x - a.agent.x, sl.y - a.agent.y) < CONFIG.company.bedGap);
+      if (!onBed && calm(b, now) && rnd() < (CONFIG.company.afterReject[a.pet.personality] ?? 0.2)) {
+        stats.company.afterReject++;
+        companyStay(a, b, now);
+        react(a, 'dots', now, 900);
+      } else {
+        settle(a, now, span(CONFIG.idleMs));
+        react(a, 'dots', now, 500);
+      }
+    }
+
+    // Aceptó: se encuentran como siempre (meet), o (walk) salen a pasear: A guía y B la acompaña.
+    // (v1.14) Pasarse la pelota: A queda detrás de la pelota y B a un largo de tiro sobre la misma línea, del
+    // otro lado. A la patea hacia B; al detenerse frente a B, B la devuelve hacia A. Entre dos y cuatro pases, con
+    // la misma pelota (nunca otra), un solo golpe a la vez y cada tiro validado antes. Termina solo.
+    function gamePlan(a, b) {
+      const ball = toyOf('ball'), C = CONFIG.toys.ball;
+      if (!ball || ball.roll || ball.moving || ball.back) return null;
+      const others = toys.filter((t) => t !== ball);
+      for (const dir of [1, -1]) {
+        for (const L of C.gameRoll) {
+          const far = { x: Math.round(ball.x + dir * L), y: Math.round(ball.y) }, home = { x: ball.x, y: ball.y };
+          const pA = { x: ball.x - dir * C.behind, y: ball.y + 1, zone: 'pradera' }, pB = { x: far.x + dir * C.behind, y: far.y + 1, zone: 'pradera' };
+          if (!nav.walkable(pA.x, pA.y, 'pradera') || !nav.walkable(pB.x, pB.y, 'pradera')) continue;
+          if (!TOYS().rollClear(ball, far, toyCtx())) continue;
+          if (!TOYS().rollClear(Object.assign({}, ball, far), home, toyCtx({ toys: others }))) continue;
+          const ra = route(a.agent, pA), rb = route(b.agent, pB);
+          if (ra && rb) return { dir, far, home, pA, pB, ra, rb };
+        }
+      }
+      return null;
+    }
+    function startGame(enc, now, plan) {
+      const { a, b } = enc;
+      enc.phase = 'game';
+      enc.game = { plan, owner: `game:${a.pet.id}|${b.pet.id}`, stage: 'position', turns: Math.round(span(CONFIG.toys.ball.gameTurns)), kicks: 0, kicker: a, at: 0, deadline: now + CONFIG.toys.ball.gameWaitMs };
+      for (const [v, path] of [[a, plan.ra], [b, plan.rb]]) {
+        const st = state(v, now);
+        if (v === b) { st.invitedBy = null; st.encounter = enc; }
+        settle(v, now, 0);
+        st.mode = 'social';
+        v.agent.path = path; v.walking = !!path.length; if (path.length) v.anim.play('walk');
+      }
+      stats.toys.games++;
+    }
+    // Un sonido de la granja ya, sin guion (el juego de a dos no tiene uno).
+    function sfxNow(name, x, y, v, now) {
+      if (!onSfx) return;
+      stats.sfx[name] = (stats.sfx[name] || 0) + 1;
+      try { onSfx(name, { x, y, manual: false, pet: v.pet.id, kind: 'ballGame' }); } catch { /* el audio nunca corta el juego */ }
+    }
+    function stepGame(enc, now, dt) {
+      const { a, b } = enc, g = enc.game, ball = toyOf('ball'), KC = CONFIG.activity.kickContactMs;
+      if (!ball || ball.moving) return finish(enc, now, g.kicks > 0, 'toy');
+      for (const v of [a, b]) {
+        if (!v.walking) continue;
+        if (v.agent.path.length) move(v, dt);
+        if (!v.agent.path.length) { v.walking = false; v.anim.play(idleName(v)); }
+      }
+      if (g.stage === 'position') {
+        if (!a.walking && !b.walking) { face(a, b); face(b, a); react(a, 'note', now); g.stage = 'ready'; g.at = now + 700; }
+        else if (now > g.deadline) return finish(enc, now, false, 'timeout');
+        return;
+      }
+      if (g.stage === 'ready' && now >= g.at) {
+        const kicker = g.kicker, to = kicker === a ? g.plan.far : g.plan.home;
+        if (!TOYS().rollClear(ball, to, toyCtx())) return finish(enc, now, g.kicks > 0, 'blocked');
+        faceToward(kicker, ball.x);
+        act(kicker, 'celebrate', 1, now);
+        const hit = now + KC;
+        if (fx) fx.spawn('ground.dustPuff', ball.x, ball.y, { owner: g.owner, at: hit });
+        TOYS().kick(ball, to, hit);
+        g.kicks++; g.stage = 'rolling';
+        stats.toys.gameKicks++;
+        return;
+      }
+      if (g.stage === 'rolling' && !ball.roll) {
+        const other = g.kicker === a ? b : a;
+        if (fx) fx.spawn('ground.dustPuff', ball.x, ball.y, { owner: g.owner, at: now });
+        sfxNow('ballBounce', ball.x, ball.y, other, now);
+        if (g.kicks >= g.turns) {
+          react(a, 'note', now); react(b, b.pet.personality === 'sociable' ? 'love' : 'note', now, 300);
+          return finish(enc, now, true);
+        }
+        g.kicker = other; g.stage = 'ready'; g.at = now + 700;
+        faceToward(other, ball.x);
+      }
+    }
+
+    function accept(enc, now) {
+      const { a, b } = enc;
+      stats.invites.accepted++;
+      if (enc.kind === 'ball') {
+        const plan = gamePlan(a, b);
+        if (plan) { react(b, 'note', now); return startGame(enc, now, plan); }
+        enc.kind = 'play'; // la pelota ya no está libre o no hay tiro: juegan igual, sin ella
+      }
+      if (enc.kind === 'walk') {
+        // B participa (su visita, si tenía, termina limpia en finish) y salen: A guía, B acompaña.
+        const sb = state(b, now);
+        sb.invitedBy = null; sb.encounter = enc; enc.phase = 'meet';
+        react(b, 'note', now); // contenta de salir
+
+        finish(enc, now, true);
+        const path = nav.planWander(a.agent, { range: CONFIG.wander.range * 1.8, linkChance: 0.3, linkReach: CONFIG.wander.linkReach, random: rnd });
+        if (path.length) {
+          const sa = state(a, now);
+          a.agent.path = path; a.walking = true; sa.mode = 'wander'; a.anim.play('walk');
+          if (startFollow(b, a, now, span(CONFIG.social.walkMs))) stats.follows.together++;
+        }
+        return;
+      }
+      const sb = state(b, now);
+      sb.invitedBy = null; sb.encounter = enc; // recién al aceptar participa (su visita termina limpia)
+      settle(b, now, 0);
+      sb.mode = 'social';
+      enc.phase = 'meet';
+      enc.until = now + span(CONFIG.social.meetMs[enc.kind]);
+      face(a, b); face(b, a);
+      const anim = KIND_ANIM[enc.kind], icon = KIND_ICON[enc.kind];
+      const times = enc.kind === 'play' ? 2 : 1;
+      react(b, icon, now, enc.kind === 'company' ? 1500 : 0);
+      if (anim) { act(a, anim, times, now); enc.bActAt = now + 400; }
+    }
+
     function stepEncounter(enc, now, dt) {
       const { a, b } = enc;
-      if (!available(a) || !available(b)) return finish(enc, now, false, 'unavailable');
+      if (!available(a) || !available(b)) {
+        // (v1.14) En el juego de la pelota, si queda una, puede seguir jugando sola.
+        const rest = enc.game ? [a, b].find(available) : null;
+        finish(enc, now, false, 'unavailable');
+        if (rest && rnd() < 0.6) { const plan = planVisit(rest, allViews, now, 'pelota'); if (plan) startVisit(rest, plan, now); }
+        return;
+      }
+      if (enc.phase === 'game') return stepGame(enc, now, dt);
       if (enc.phase === 'approach') {
         if (now > enc.deadline) return finish(enc, now, false, 'timeout');
-        if (b.walking || Math.hypot(b.agent.x - enc.bPos.x, b.agent.y - enc.bPos.y) > 1) return finish(enc, now, false, 'moved');
-        if (a.walking && a.agent.path.length) { move(a, dt); face(b, a); if (a.agent.path.length) return; }
+        // B no queda inmovilizada mientras A viene, pero si se movió sin caminar (la llevaron) se cancela.
+        if (b.walking) enc.bWalked = true;
+        else if (!enc.bWalked && Math.hypot(b.agent.x - enc.bPos.x, b.agent.y - enc.bPos.y) > 1) return finish(enc, now, false, 'moved');
+        if (a.walking && a.agent.path.length) { move(a, dt); if (a.agent.path.length) return; }
         a.walking = false;
         if (Math.hypot(a.agent.x - enc.spot.x, a.agent.y - enc.spot.y) > 2) return finish(enc, now, false, 'lost');
-        // Llegó: se miran y reaccionan.
-        enc.phase = 'meet';
-        enc.until = now + span(CONFIG.social.meetMs[enc.kind]);
-        a.anim.play(idleName(a));
-        face(a, b); face(b, a);
-        const anim = KIND_ANIM[enc.kind], icon = KIND_ICON[enc.kind];
-        const times = enc.kind === 'play' ? 2 : 1;
-        react(a, icon, now);
-        react(b, icon, now, enc.kind === 'company' ? 2500 : 400);
-        if (anim) { act(a, anim, times, now); enc.bActAt = now + 400; }
-        return;
+        // Llegó: ¿B sigue disponible y donde estaba?
+        const still = !b.walking && !b.acting;
+        if (still && Math.hypot(b.agent.x - enc.bPos.x, b.agent.y - enc.bPos.y) <= 3) {
+          enc.phase = 'invite';
+          enc.respondAt = now + CONFIG.social.inviteMs;
+          a.anim.play(idleName(a));
+          face(a, b); face(b, a);
+          react(a, KIND_ICON[enc.kind], now);
+          stats.invites.sent++;
+          stats.invites.byKind[enc.kind] = (stats.invites.byKind[enc.kind] || 0) + 1;
+          return;
+        }
+        const near = Math.hypot(a.agent.x - b.agent.x, a.agent.y - b.agent.y) <= CONFIG.social.retargetReach;
+        // B salió a caminar pero está cerca: A la espera un momento mirándola (sin seguirla) a ver si para.
+        if (b.walking && near && enc.retargets < 1) {
+          if (enc.waitUntil == null) { enc.waitUntil = now + CONFIG.social.waitMs; a.anim.play(idleName(a)); }
+          face(a, b);
+          if (now < enc.waitUntil) return;
+          return finish(enc, now, false, 'moved');
+        }
+        // Se corrió un poco y está quieta: A se reubica una vez.
+        if (still && enc.retargets < 1 && near) {
+          const spot = meetSpot(a, b), path = spot && route(a.agent, spot);
+          if (path) {
+            enc.retargets++; stats.invites.retargets++; enc.waitUntil = null;
+            enc.spot = spot; enc.bPos = { x: b.agent.x, y: b.agent.y }; enc.bWalked = false;
+            enc.deadline = now + (segLen(path, a.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.social.approachExtraMs;
+            a.agent.path = path; a.walking = true; a.anim.play('walk');
+            return;
+          }
+        }
+        return finish(enc, now, false, 'moved');
+      }
+      if (enc.phase === 'invite') {
+        if (b.walking || b.acting) return finish(enc, now, false, 'moved');
+        if (now < enc.respondAt) return;
+        const yes = enc.answer ? enc.answer === 'accept' : rnd() < acceptChance(a, b, enc.kind, now);
+        if (yes) return accept(enc, now);
+        // (v1.14) Rechazó algo intenso (jugar, pasear, la pelota): a veces A propone, una sola vez, algo
+        // tranquilo (saludo o compañía: lo que mejor les quede a las dos). B ya dijo que no con sus puntos.
+        if (!enc.answer && !enc.softened && ['play', 'walk', 'ball'].includes(enc.kind) && rnd() < CONFIG.social.softenChance) {
+          enc.softened = true;
+          enc.kind = Math.sqrt(kindPref(a, 'company', now) * kindPref(b, 'company', now)) > Math.sqrt(kindPref(a, 'greet', now) * kindPref(b, 'greet', now)) ? 'company' : 'greet';
+          enc.respondAt = now + CONFIG.social.inviteMs + 700;
+          react(b, 'dots', now);
+          react(a, KIND_ICON[enc.kind], now, 700);
+          stats.invites.softened = (stats.invites.softened || 0) + 1;
+          stats.invites.byKind[enc.kind] = (stats.invites.byKind[enc.kind] || 0) + 1;
+          return;
+        }
+        return reject(enc, now);
       }
       // meet: B reacciona un poco después que A, así se lee como respuesta.
       if (enc.bActAt && now >= enc.bActAt) { enc.bActAt = null; act(b, KIND_ANIM[enc.kind], enc.kind === 'play' ? 2 : 1, now); }
       const busy = a.acting || b.acting || enc.bActAt;
       if (now >= enc.until && !busy) return finish(enc, now, true);
       if (now >= enc.until + CONFIG.social.meetMaxExtraMs) return finish(enc, now, true);
+    }
+
+    // ---- Paseo acompañado (v1.13) ----
+    // Acompaña un rato a otra que explora: camina hacia un punto a una distancia natural detrás de ella (o
+    // a un costado) con las rutas de siempre, y recalcula como mucho cada replanMs y sólo si la otra se
+    // movió. Si la alcanza, espera; si la otra se detiene, se queda a su lado. Termina al vencer su tiempo,
+    // si la otra deja de estar disponible, si se aleja demasiado o si no encuentra camino. Sólo de a dos:
+    // nadie sigue a una que ya sigue a otra ni a una que ya tiene acompañante (sin cadenas).
+    const followerOf = (o, views, except) => views.find((x) => x !== except && x.behavior && x.behavior.follow && x.behavior.follow.target === o);
+    function canFollow(v, o, views, now) {
+      if (o === v || !available(o) || !o.walking) return false;
+      const so = state(o, now);
+      if (so.encounter || so.follow || followerOf(o, views, v)) return false;
+      if (!(so.mode === 'wander' || (so.visit && so.visit.phase === 'go'))) return false;
+      return segLen(o.agent.path, o.agent) >= CONFIG.follow.minLeft;
+    }
+    function startFollow(v, o, now, dur) {
+      const st = state(v, now);
+      if (!available(v) || !available(o) || state(o, now).follow) return false;
+      st.mode = 'follow';
+      st.lookAt = null;
+      st.follow = { target: o, until: now + dur, replanAt: now, goal: null, misses: 0, stillSince: null };
+      stats.follows.started++;
+      return true;
+    }
+    function endFollow(v, now, reason) {
+      const st = state(v, now);
+      if (!st.follow) return;
+      const o = st.follow.target;
+      st.follow = null;
+      stats.follows.ended[reason] = (stats.follows.ended[reason] || 0) + 1;
+      settle(v, now);
+      if (reason === 'arrived' && o) { faceToward(v, o.agent.x); react(v, v.pet.personality === 'jugueton' ? 'note' : 'love', now); }
+    }
+    // Punto a donde ir: detrás de la otra según hacia dónde camina, o a un costado; transitable y con el
+    // paso libre desde ella.
+    // Sin ruta (la otra está quieta), "detrás" es del lado de donde viene la que acompaña.
+    function followGoal(o, v) {
+      const O = o.agent, F = CONFIG.follow, nx = O.path[0];
+      let dx = nx ? nx.x - O.x : 0, dy = nx ? nx.y - O.y : 0;
+      if (!nx || Math.hypot(dx, dy) < 1) { dx = v ? O.x - v.agent.x : 1; dy = v ? O.y - v.agent.y : 0; }
+      const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+      for (const [bx, by] of [[-dx * F.behind, -dy * F.behind], [-dy * F.behind, dx * F.behind], [dy * F.behind, -dx * F.behind], [F.behind, 0], [-F.behind, 0]]) {
+        const p = { x: O.x + bx, y: O.y + by, zone: O.zone };
+        if (nav.walkable(p.x, p.y, p.zone) && nav.segmentClear(O.x, O.y, p.x, p.y, [O.zone])) return p;
+      }
+      // La otra va por una rampa (alrededor no hay suelo de su zona): hacia el próximo punto firme de su ruta.
+      const q = O.path.find((w) => nav.walkable(w.x, w.y, w.zone));
+      return q ? { x: q.x, y: q.y, zone: q.zone } : null;
+    }
+    // Una vez por update mientras sigue a otra. true: ya se ocupó de esta mascota en este update.
+    // Cruzando una rampa (no está sobre el suelo de su zona) no se detiene, no termina ni recalcula: sigue el
+    // tramo hasta pisar una zona (parar en medio de una rampa la dejaría fuera de lo transitable).
+    function stepFollow(v, views, now) {
+      const st = state(v, now), f = st.follow, o = f.target, F = CONFIG.follow;
+      if (v.walking && v.agent.path.length && !nav.walkable(v.agent.x, v.agent.y, v.agent.zone)) return false;
+      if (!views.includes(o) || !available(o) || state(o, now).encounter) { endFollow(v, now, 'target'); return true; }
+      if (now > f.until) { endFollow(v, now, 'time'); return true; }
+      const d = Math.hypot(o.agent.x - v.agent.x, o.agent.y - v.agent.y);
+      if (d > F.lost) { endFollow(v, now, 'far'); return true; }
+      if (!o.walking) {
+        if (f.stillSince == null) f.stillSince = now;
+        if (now - f.stillSince > F.waitMs && d < F.behind * 2.5) { endFollow(v, now, 'arrived'); return true; }
+      } else f.stillSince = null;
+      if (d < F.near && !(f.stepAside > now)) { // la alcanzó: espera sin encimarse
+        // Muy encima (la otra le pasó por arriba y se quedó): se corre una vez a su lugar detrás o al costado.
+        if (d < 12) {
+          const g = followGoal(o, v), p = g && Math.hypot(g.x - v.agent.x, g.y - v.agent.y) > 6 && route(v.agent, g);
+          if (p && p.length) { f.stepAside = now + 1500; v.agent.path = p; if (!v.walking) { v.walking = true; v.anim.play('walk'); } return false; }
+        }
+        if (v.walking) { v.agent.path = []; v.walking = false; v.anim.play(idleName(v)); }
+        face(v, o);
+        return true;
+      }
+      // Con una ruta que cruza a otra zona (va por una rampa), no recalcula hasta terminar el cruce: una
+      // ruta nueva desde el medio de la rampa la haría bajar a buscar la entrada y volver a subir.
+      const crossing = v.walking && v.agent.path.some((w) => w.zone !== v.agent.zone);
+      if (now >= f.replanAt && !crossing) {
+        f.replanAt = now + F.replanMs;
+        const goal = followGoal(o, v);
+        if (goal && (!v.walking || !f.goal || Math.hypot(goal.x - f.goal.x, goal.y - f.goal.y) > F.replanDist)) {
+          const path = route(v.agent, goal);
+          if (path && path.length) {
+            f.goal = goal; f.misses = 0;
+            v.agent.path = path;
+            if (!v.walking) { v.walking = true; v.anim.play('walk'); }
+          } else if (++f.misses >= 2) { endFollow(v, now, 'lost'); return true; }
+        }
+      }
+      return false;
+    }
+    // ---- Saludo al pasar (v1.13) ----
+    // Dos que caminan se cruzan cerca (misma zona): a veces se saludan con un ícono y, a veces, se frenan
+    // un instante mirándose. Siguen sus rutas sin cambios. Cooldown por pareja y por mascota; no da
+    // felicidad (es sólo visual). Se revisa cada checkMs, no en cada render.
+    function passingGreetings(views, now) {
+      if (now < nextGreetCheck) return;
+      const G = CONFIG.greet;
+      nextGreetCheck = now + G.checkMs;
+      const movers = views.filter((v) => v.walking && available(v) && !state(v, now).encounter && !(state(v, now).pauseUntil > now));
+      for (let i = 0; i < movers.length; i++) {
+        for (let j = i + 1; j < movers.length; j++) {
+          const a = movers[i], b = movers[j];
+          if (a.agent.zone !== b.agent.zone || Math.hypot(a.agent.x - b.agent.x, a.agent.y - b.agent.y) > G.dist) continue;
+          const key = pairKey(a, b), sa = state(a, now), sb = state(b, now);
+          if (now - (greetAt.get(key) ?? -Infinity) < G.pairCooldownMs || now < (sa.greetReadyAt || 0) || now < (sb.greetReadyAt || 0)) continue;
+          greetAt.set(key, now); // se cruzaron: no se vuelve a probar con esta pareja enseguida (salude o no)
+          const p = Math.max(traitOf(a).greet || 0.4, traitOf(b).greet || 0.4) * temper(a, now).kinds.greet;
+          if (rnd() >= p) continue;
+          stats.greetings++;
+          sa.greetReadyAt = sb.greetReadyAt = now + G.cooldownMs;
+          react(a, a.pet.personality === 'jugueton' ? 'note' : 'love', now);
+          react(b, b.pet.personality === 'jugueton' ? 'note' : 'love', now, 250);
+          if (rnd() < G.pauseChance) {
+            stats.greetPauses++;
+            for (const v of [a, b]) {
+              const st = state(v, now);
+              st.pauseUntil = now + G.pauseMs;
+              if (st.visit && st.visit.phase === 'go') st.visit.deadline += G.pauseMs; // la pausa no la hace llegar tarde
+              v.anim.play(idleName(v));
+            }
+            face(a, b); face(b, a);
+          }
+        }
+      }
     }
 
     // ---- Decisiones ----
@@ -913,16 +1579,43 @@
       stats.decisions++;
       endActivity(v, st);
       st.visit = null; // terminó su estadía (si estaba visitando un lugar)
+      // (v1.14) Vio entrenar a otra: cuando el muñeco quede libre, a veces va a probar.
+      if (st.tryToy) {
+        if (now > st.tryToy.until) st.tryToy = null;
+        else if (rnd() < (CONFIG.toys.training.tryChanceAfterWatch[v.pet.personality] ?? 0.4)) {
+          const plan = planVisit(v, views, now, st.tryToy.id);
+          if (plan) { st.tryToy = null; st.last = 'visit'; stats.toys.tries++; startVisit(v, plan, now); return; }
+        }
+      }
       const w = Object.assign({}, t.weights);
-      // Descansar, expresarse o visitar dos veces seguidas se ve repetido: baja su chance.
-      if (st.last === 'rest' || st.last === 'express' || st.last === 'visit') w[st.last] *= 0.3;
+      // (v1.13) Temperamento: cómo está ahora mueve un poco cada peso (acotado, ver temper).
+      const tm = temper(v, now);
+      for (const k of Object.keys(w)) if (tm[k]) w[k] *= tm[k];
+      // Descansar, expresarse, visitar o acompañar dos veces seguidas se ve repetido: baja su chance.
+      if (['rest', 'express', 'visit', 'company', 'follow'].includes(st.last)) w[st.last] *= 0.3;
       if (now < st.socialReadyAt || views.length < 2) w.social = 0;
-      if (!pois.length) w.visit = 0;
+      // Reservada para una invitación (otra viene hacia ella): sigue con lo suyo, pero no busca a nadie y
+      // tiende a quedarse cerca (sin congelarla: puede igual salir a pasear o irse a otro lugar).
+      if (st.invitedBy || views.length < 2) w.social = w.company = w.follow = 0;
+      if (st.invitedBy) { w.wander *= 0.6; w.visit *= 0.4; }
+      if (!allPois().length) w.visit = 0;
       let mode = pickWeighted(Object.entries(w));
       if (mode === 'social') {
         const found = findPartner(v, views, now);
         if (found) { st.last = 'social'; begin(v, found, now); return; }
         mode = 'wander';
+      }
+      if (mode === 'follow') {
+        const o = views.filter((x) => canFollow(v, x, views, now))
+          .sort((p, q) => Math.hypot(p.agent.x - v.agent.x, p.agent.y - v.agent.y) - Math.hypot(q.agent.x - v.agent.x, q.agent.y - v.agent.y))
+          .find((x) => { const r = route(v.agent, followGoal(x, v) || x.agent); return r && segLen(r, v.agent) <= CONFIG.follow.reach; });
+        if (o && startFollow(v, o, now, span(CONFIG.follow.durMs))) { st.last = 'follow'; return; }
+        mode = 'wander';
+      }
+      if (mode === 'company') {
+        const plan = planCompany(v, views, now);
+        if (plan) { st.last = 'company'; stats.company.started++; startVisit(v, plan, now); return; }
+        mode = 'rest'; // nadie tranquilo cerca: descansa sola
       }
       if (mode === 'visit') {
         const plan = planVisit(v, views, now);
@@ -964,33 +1657,51 @@
 
     // Avanza a todas las mascotas (una vez por render, con el `now` y `dt` del render).
     function update(views, now, dt) {
+      allViews = views;
+      // (v1.14) Lo que se mueve solo (la pelota rodando) avanza con el mismo reloj; al detenerse se guarda.
+      if (toys.length && TOYS()) for (const ev of TOYS().update(toys, now)) if (ev.type === 'stopped') toyMoved(ev.toy);
       for (const v of views) {
         const st = state(v, now);
+        // (v1.13) Recién despierta: el temperamento la deja un rato más tranquila.
+        if (v.pet.sleeping) st.wasAsleep = true;
+        else if (st.wasAsleep) { st.wasAsleep = false; st.wokeAt = now; }
         if (v.acting && now > v.actUntil) endAct(v);
         if (st.reaction && now >= st.reaction.until) st.reaction = null;
-        if (st.encounter) continue; // las avanza stepEncounter
+        // Las de un encuentro las avanza stepEncounter. (v1.13) B mientras A se acerca sólo está reservada
+        // (invitedBy) y sigue con lo suyo.
+        if (st.encounter) continue;
         if (!available(v)) {
           // (arrastre y celebrate ya pasaron por interrupt; acá llegan dormirse, enfermarse o morir)
+          if (st.follow) endFollow(v, now, 'interrupted');
           if (v.walking || v.acting || st.visit) settle(v, now);
           st.mode = 'idle';
           continue;
         }
-        if (st.visit && st.visit.phase === 'stay' && st.visit.script) stepActivity(v, st.visit.script, now);
+        if (st.visit && st.visit.phase === 'stay') {
+          if (st.visit.script) stepActivity(v, st.visit.script, now);
+          if (st.visit.company) checkCompany(v, now, views); // (v1.13) la otra se fue: se va al rato
+        }
+        if (st.follow && stepFollow(v, views, now)) continue; // (v1.13) acompañando a otra
         if (v.walking) {
+          // (v1.13) Pausa de un saludo al pasar: quieta un instante, con su ruta intacta.
+          if (st.pauseUntil) { if (now < st.pauseUntil) continue; st.pauseUntil = null; v.anim.play('walk'); }
           move(v, dt);
           const go = st.visit && st.visit.phase === 'go' ? st.visit : null;
           if (go && now > go.deadline) { settle(v, now); continue; } // no llegó a tiempo: cancela
           if (!v.agent.path.length) {
             if (go && Math.hypot(v.agent.x - go.spot.x, v.agent.y - go.spot.y) <= 2) arrive(v, now);
             else if (st.visit && st.visit.phase === 'stay') { v.walking = false; v.anim.play(idleName(v)); } // (v1.7) alcanzó la pelota
+            else if (st.follow) { v.walking = false; v.anim.play(idleName(v)); } // llegó detrás de la otra: espera
             else settle(v, now);
           }
           continue;
         }
+        if (st.follow) continue; // acompañando: decide stepFollow, no decide()
         if (v.acting) continue;
         if (st.lookAt && now >= st.lookAt) { if (facingOf(v)) v.flip = !v.flip; st.lookAt = null; }
         if (now >= v.nextWalkAt) decide(v, views, now);
       }
+      passingGreetings(views, now); // (v1.13)
       for (const enc of [...encounters]) stepEncounter(enc, now, dt);
     }
 
@@ -999,6 +1710,7 @@
     function interrupt(v, now) {
       const st = state(v, now);
       if (st.encounter) finish(st.encounter, now, false, 'interrupted');
+      if (st.invitedBy) finish(st.invitedBy, now, false, 'interrupted'); // (v1.13) la que venía a invitarla sigue con lo suyo
       settle(v, now);
     }
 
@@ -1006,6 +1718,7 @@
     function forget(v, now) {
       const st = v.behavior;
       if (st && st.encounter) finish(st.encounter, now, false, 'removed');
+      if (st && st.invitedBy) finish(st.invitedBy, now, false, 'removed');
       if (st) endActivity(v, st);
       if (fx) fx.clear(v.pet.id);
     }
@@ -1023,16 +1736,34 @@
     }
 
     // Panel admin / pruebas: que `a` busque ya a otra (o a `b`). Devuelve el encuentro o null.
-    function forceSocial(a, views, now, b, kind) {
-      if (!available(a) || state(a, now).encounter || a.walking || a.acting) return null;
+    // (v1.13) answer: 'accept' (por defecto: lo pidió el jugador, la invitación se acepta) o 'reject'.
+    function forceSocial(a, views, now, b, kind, answer) {
+      if (!available(a) || state(a, now).encounter || state(a, now).invitedBy || a.walking || a.acting) return null;
       const pool = b ? [b] : views;
-      const cands = pool.filter((x) => x !== a && available(x) && !state(x, now).encounter && !x.walking && !x.acting);
+      const cands = pool.filter((x) => x !== a && available(x) && !state(x, now).encounter && !state(x, now).invitedBy && !x.walking && !x.acting);
       for (const c of cands.sort((p, q) => Math.hypot(p.agent.x - a.agent.x, p.agent.y - a.agent.y) - Math.hypot(q.agent.x - a.agent.x, q.agent.y - a.agent.y))) {
         const spot = meetSpot(a, c);
         const path = spot && route(a.agent, spot);
-        if (path) return begin(a, { b: c, spot, path }, now, kind);
+        if (path) return begin(a, { b: c, spot, path }, now, kind, answer || 'accept');
       }
       return null;
+    }
+
+    // (v1.13) Panel admin / pruebas: que `v` acompañe ya a `o` (que tiene que estar caminando) o vaya a
+    // hacerle compañía (que tiene que estar tranquila). Devuelven true / el plan, o null.
+    function forceFollow(v, views, now, o, dur) {
+      if (!available(v) || state(v, now).encounter || !canFollow(v, o, views, now)) return null;
+      settle(v, now);
+      return startFollow(v, o, now, dur || span(CONFIG.follow.durMs)) || null;
+    }
+    function forceCompany(v, views, now, o) {
+      if (!available(v) || state(v, now).encounter) return null;
+      const plan = planCompany(v, views, now, o);
+      if (!plan) return null;
+      settle(v, now);
+      stats.company.started++;
+      startVisit(v, plan, now);
+      return plan;
     }
 
     // Panel admin / pruebas: que `v` vaya ya a un punto de interés (o al que elija). Ignora el
@@ -1052,11 +1783,105 @@
     // (su punto de apoyo, el mismo objeto siempre: la ocupación se compara por identidad). Sin
     // mantas, el lugar no existe.
     const MAT_POI = { id: 'manta', name: 'Manta de descanso', zone: 'pradera', activity: 'mat', stayMs: [12000, 20000], spread: true, spots: [] };
-    function setMats(mats) {
-      MAT_POI.spots = (mats || []).map((m) => m.slot);
+    function setMats(m) {
+      matList = m || [];
+      MAT_POI.spots = matList.map((x) => x.slot);
       if (MAT_POI.spots.length) { MAT_POI.x = MAT_POI.spots[0].x; MAT_POI.y = MAT_POI.spots[0].y; }
       pois = MAT_POI.spots.length ? basePois.concat([MAT_POI]) : basePois;
     }
+
+    // ---- Juguetes (v1.14) ----
+    // Cada juguete de la granja (world/farmToys.js) es un lugar más, con sus puntos de uso calculados desde
+    // su posición de ahora: la pelota, uno a cada lado desde donde hay un tiro posible; el muñeco, a la
+    // distancia que pide la etapa de la mascota; el peluche y el molinillo, a los costados. La pelota y el
+    // muñeco los usa una sola mascota a la vez (single). La canasta es decoración (no es un lugar).
+    let toys = [], matList = [];
+    const TOYS = () => window.FarmToys;
+    const toyOf = (kind) => toys.find((t) => t.kind === kind) || null;
+    const toyCtx = (extra) => Object.assign({ nav, map: nav.map, mats: matList, toys, zone: 'pradera' }, extra);
+    // Un lugar por juguete; x, y y los puntos salen del juguete en cada consulta (Object.assign copiaría los
+    // getters como valores: se definen aparte).
+    function toyPoi(kind, def) {
+      const p = Object.assign({ zone: 'pradera', toy: kind, spotFor: (v, slot) => toySpotFor(kind, v, slot) }, def);
+      Object.defineProperty(p, 'x', { get: () => { const t = toyOf(kind); return t ? t.x : 0; } });
+      Object.defineProperty(p, 'y', { get: () => { const t = toyOf(kind); return t ? t.y : 0; } });
+      Object.defineProperty(p, 'spots', { get: () => toySpots(kind) });
+      return p;
+    }
+    const TOY_POIS = {
+      ball: toyPoi('ball', { id: 'pelota', name: 'Pelota', activity: 'ball', stayMs: [12000, 20000], single: true }),
+      plush: toyPoi('plush', { id: 'peluche', name: 'Peluche', activity: 'plush', stayMs: [9000, 16000] }),
+      pinwheel: toyPoi('pinwheel', { id: 'molinillo', name: 'Molinillo', activity: 'pinwheel', stayMs: [7000, 12000] }),
+      dummy: toyPoi('dummy', { id: 'muneco', name: 'Muñeco de entrenamiento', activity: 'training', stayMs: [10000, 16000], single: true })
+    };
+    // La pelota está en un juego de a dos (encuentro 'ball').
+    const ballInGame = () => [...encounters].some((e) => e.game);
+    // Hacia dónde puede patear la pelota desde `dir` (-1 izquierda, 1 derecha): el primer largo con un tiro válido.
+    // Prefiere un destino desde el que después haya otro tiro (para que la pelota no quede donde ya no se puede
+    // jugar); si no hay ninguno así, el primero válido. extra.dy: sin el corrimiento al azar (para consultas).
+    function ballTarget(ball, dir, lens, extra) {
+      const dy = extra && extra.dy != null ? extra.dy : Math.round(rand(-4, 4));
+      const valid = lens.map((len) => ({ x: Math.round(ball.x + dir * len), y: Math.round(ball.y + dy) })).filter((to) => TOYS().rollClear(ball, to, toyCtx()));
+      if (!valid.length || (extra && extra.any)) return valid[0] || null;
+      const others = toys.filter((t) => t !== ball), C = CONFIG.toys.ball, all = C.roll.concat(C.pushRoll);
+      const playable = (to) => [1, -1].some((d) => nav.walkable(to.x - d * C.behind, to.y + 1, 'pradera')
+        && all.some((len) => TOYS().rollClear(Object.assign({}, ball, to), { x: Math.round(to.x + d * len), y: to.y }, toyCtx({ toys: others }))));
+      return valid.find(playable) || valid[0];
+    }
+    const spotCache = {};
+    function toySpots(kind) {
+      const t = toyOf(kind);
+      if (!t || !TOYS() || t.moving || t.back || t.roll) return [];
+      const key = `${t.x},${t.y},${matList.length},${toys.map((o) => o.x + ':' + o.y).join(',')}`;
+      if (spotCache[kind] && spotCache[kind].key === key) return spotCache[kind].spots;
+      let spots;
+      if (kind === 'ball') {
+        const B = CONFIG.toys.ball;
+        // A cada lado: con tiro (dir) si desde ahí se puede patear; si no, para mirarla (dir 0). Una pelota que quedó
+        // donde no hay tiro sigue siendo un lugar: se la puede ir a ver (y arrastrar a otro lado).
+        spots = [1, -1].map((dir) => ({ x: t.x - dir * B.behind, y: t.y + 1, dir, toy: kind, exact: true }))
+          .filter((s) => nav.walkable(s.x, s.y, 'pradera') && nav.segmentClear(s.x, s.y, t.x, t.y, ['pradera']))
+          .map((s) => (ballTarget(t, s.dir, B.roll.concat(B.pushRoll), { dy: 0, any: true }) ? s : Object.assign(s, { dir: 0 })));
+        // Si algún lado tiene tiro, sólo ése (nadie llega por el otro lado sólo para mirarla); si no, para mirarla.
+        if (spots.some((s) => s.dir)) spots = spots.filter((s) => s.dir);
+      } else {
+        spots = TOYS().useSpots(kind, t).map((s, i) => ({ x: s.x, y: s.y, side: i ? 1 : -1, toy: kind, exact: true }))
+          .filter((s) => nav.walkable(s.x, s.y, 'pradera') && nav.segmentClear(s.x, s.y, t.x, t.y, ['pradera']));
+      }
+      spotCache[kind] = { key, spots };
+      return spots;
+    }
+    // El muñeco: se para a la distancia de su tamaño (etapa), del lado del punto elegido.
+    function toySpotFor(kind, v, slot) {
+      if (kind !== 'dummy' || !v.pet) return null;
+      const t = toyOf('dummy'), reach = CONFIG.toys.training.reach[v.pet.stage] || 28;
+      const p = { x: t.x + slot.side * reach, y: t.y + 1, zone: 'pradera' };
+      return nav.walkable(p.x, p.y, p.zone) && nav.segmentClear(p.x, p.y, t.x, t.y, ['pradera']) ? p : null;
+    }
+    // Todos los lugares: los del mapa, las mantas y los juguetes que se pueden usar ahora.
+    function allPois() {
+      if (!toys.length || !TOYS()) return pois;
+      return pois.concat(Object.values(TOY_POIS).filter((p) => toyOf(p.toy) && p.spots.length));
+    }
+    function setToys(list) { toys = list || []; for (const k of Object.keys(spotCache)) delete spotCache[k]; }
+    // La pelota se movió sola (terminó de rodar): la granja guarda su lugar.
+    function toyMoved(t) { if (opts.onToy) { try { opts.onToy(t); } catch { /* guardar nunca corta el juego */ } } }
+    // El jugador agarra un juguete: lo que lo estaba usando (o iba hacia él) se corta y libera; la pelota
+    // que rodaba queda donde iba (no se duplica ni desaparece). Devuelve cuántas se cortaron.
+    function toyGrabbed(kind, views, now) {
+      let n = 0;
+      const poi = TOY_POIS[kind];
+      for (const v of views) {
+        const st = v.behavior;
+        if (st && st.visit && st.visit.poi === poi) { interrupt(v, now); n++; }
+      }
+      for (const enc of [...encounters]) if (enc.game && kind === 'ball') { finish(enc, now, enc.game.kicks > 0, 'toy'); n++; }
+      const t = toyOf(kind);
+      if (t && TOYS().settleBall(t)) toyMoved(t);
+      return n;
+    }
+    // ¿Alguna mascota está usando el juguete (o va hacia él)? (la granja no lo mueve sin cortarlo antes)
+    const toyInUse = (kind, views) => views.some((o) => o.behavior && o.behavior.visit && o.behavior.visit.poi === TOY_POIS[kind]) || (kind === 'ball' && ballInGame());
     // ¿Alguna mascota va hacia ese punto o está en él? (la granja no quita una manta en uso)
     const slotInUse = (slot, views) => views.some((o) => o.behavior && o.behavior.visit && o.behavior.visit.slot === slot);
     // (v1.11) Ocupación física: alguien descansando encima (estadía en el punto) o dormido cerca. A
@@ -1075,10 +1900,11 @@
       wonderStats.notices++;
       const free = views.filter((v) => {
         const st = state(v, now);
-        return available(v) && !st.encounter && !st.visit && !v.walking && !v.acting && (st.mode === 'idle' || st.mode === 'rest' || st.mode === 'express')
+        return available(v) && !st.encounter && !st.invitedBy && !st.visit && !v.walking && !v.acting && (st.mode === 'idle' || st.mode === 'rest' || st.mode === 'express')
           && now >= (st.wonderReadyAt || 0) && dist(v) <= W.reach;
       }).sort((p, q) => dist(p) - dist(q));
       let n = 0;
+      const reacted = [];
       for (const v of free) {
         if (n >= W.max) break;
         if (rnd() >= W.chance * (traitOf(v).wonder || 1)) continue;
@@ -1090,6 +1916,7 @@
         react(v, WONDER_ICON[ev.kind] || 'question', now, delay);
         st.wonderReadyAt = now + W.cooldownMs;
         n++;
+        reacted.push(v);
         wonderStats.reactions++;
         // Acercarse unos pasos (en línea recta, por suelo libre), sin llegar encima.
         const d = dist(v);
@@ -1105,10 +1932,14 @@
           }
         }
       }
+      // (v1.13) Curiosidad contagiosa: otra que no lo notó pero ve a la primera reaccionar puede acercarse.
+      if (reacted.length) contagion(reacted[0], ev, views, now, reacted);
       return n;
     }
 
-    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, encounters, stats };
+    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, encounters, stats,
+      temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
+      setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS }; // (v1.14)
   }
 
   window.PetBehavior = { CONFIG, PERSONALITIES, createBrain, idleName };

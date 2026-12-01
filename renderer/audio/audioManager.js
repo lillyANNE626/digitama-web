@@ -38,7 +38,11 @@
     ballBounce: { src: 'audio/sfx/ball_bounce.ogg', gain: 0.6 },
     foliageRustle: { src: 'audio/sfx/foliage_rustle.ogg', gain: 0.4 },
     matSettle: { src: 'audio/sfx/mat_settle.ogg', gain: 0.45 }, // (v1.8) acomodarse en la manta
-    groundLand: { src: 'audio/sfx/ground_land.ogg', gain: 0.35 } // (v1.11) aterrizaje suave sobre tierra
+    groundLand: { src: 'audio/sfx/ground_land.ogg', gain: 0.35 }, // (v1.11) aterrizaje suave sobre tierra
+    // (v1.14) Golpes al muñeco de entrenamiento: amortiguados, como contra tela acolchada. Reutilizan el "fump"
+    // de tela de la manta (suave) y el "thud" de la tierra (fuerte), más bajos: autónomos y discretos.
+    trainingHitSoft: { src: 'audio/sfx/mat_settle.ogg', gain: 0.3 },
+    trainingHitHeavy: { src: 'audio/sfx/ground_land.ogg', gain: 0.4 }
   };
   const COOLDOWN_MS = 400;
   // Sonidos autónomos (lo que la mascota hace sola): más bajos que una acción del jugador y espaciados.

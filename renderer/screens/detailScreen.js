@@ -35,6 +35,8 @@
   const label = (action) => t('btn.' + action);
   const OTHER_PET_MIN_PRIORITY = 4; // avisos de otras mascotas en el detalle: desde "se enfermó"
   const ACTION_LOOPS = 2; // las animaciones de acción se repiten para que se lleguen a ver
+  // (v1.12) Ícono de cada cuidado (ui/icons.js): lo muestra la granja si no puede dibujar la animación.
+  const ACTION_ICON = { feed: 'feed', play: 'play', clean: 'clean', medicine: 'medicine', pet: 'heart' };
 
   function el(tag, id, parent) {
     const e = document.createElement(tag);
@@ -269,13 +271,12 @@
       }
     },
 
-    // Reproduce la animación pedida (o celebrate si la especie no la tiene) `times` veces,
-    // luego `then` o idle.
-    celebrate(name, times, then) {
-      if (!this.anim) return;
-      const anim = name && this.anim.has(name) ? name : 'celebrate';
-      if (this.anim.currentName === anim) this.anim.play('idle'); // reinicia si ya estaba sonando
-      this.anim.play(anim, { once: true, times: times || 1, onDone: then || (() => this.anim.play('idle')) });
+    // (v1.12) Anota la animación de una acción en el registro compartido (core/sharedActions.js): la
+    // misma que sigue la granja. steps: [{ anim, times }] en orden; la especie sin esa animación usa
+    // celebrate (o idle). icon: su significado, para donde la animación no se puede mostrar.
+    share(kind, steps, icon) {
+      if (!this.frames || !window.SharedActions) return null;
+      return window.SharedActions.start(this.state, kind, steps, this.frames, performance.now(), { icon });
     },
 
     doAction(name) {
@@ -289,7 +290,11 @@
         // Jugar alterna con "attack" en las especies que lo tienen (no se inventa ninguna animación).
         const anim = r.anim === 'play' && this.anim.has('attack') && Math.random() < 0.5 ? 'attack' : r.anim;
         const bondUp = (r.events || []).includes('bondUp');
-        this.celebrate(anim, ACTION_LOOPS, bondUp ? () => this.celebrate('celebrate', 2) : undefined);
+        // (v1.12) Una sola acción visual, compartida con la granja: la animación del cuidado y, si subió
+        // el vínculo, la celebración a continuación (la cadena completa sigue al cambiar de pantalla).
+        const steps = [{ anim, times: ACTION_LOOPS }];
+        if (bondUp) steps.push({ anim: 'celebrate', times: 2 });
+        this.share(name, steps, ACTION_ICON[name] || 'heart');
       }
       this.updateHud();
       this.GS.saveState(this.state);
@@ -331,7 +336,8 @@
         this.toast(show.text);
       }
       if (events.includes('evolved')) await this.loadSprite();
-      if (own && own.anim) this.celebrate(own.anim, 2);
+      // (v1.12) La reacción (evolución, eclosión) también es compartida: con la especie nueva ya cargada.
+      if (own && own.anim) this.share('notice', [{ anim: own.anim, times: 2 }], own.icon);
     },
 
     // Cambio de idioma (i18n.js): rearma botones y tooltips. El globo que ya está a la vista queda.
@@ -364,7 +370,10 @@
       if (sleepAnim && this.anim.currentName !== 'sleep') this.anim.play('sleep');
       if (!sleeping && this.anim.currentName === 'sleep') this.anim.play('idle');
       if (!dead && (!sleeping || sleepAnim)) this.anim.update(now);
-      const rect = this.anim.currentRect();
+      // (v1.12) Una acción en curso (empezada acá o en la granja) se dibuja desde el reloj compartido:
+      // sigue desde donde iba al volver de la granja, y termina a la misma hora en las dos pantallas.
+      const shared = window.SharedActions && window.SharedActions.current(this.state, now);
+      const rect = (shared && window.SharedActions.rectAt(shared, this.frames, now)) || this.anim.currentRect();
       if (!rect) return;
       // En coordenadas del canvas (la ventana tiene el marco alrededor).
       const hudBottom = this.hud ? this.hud.getBoundingClientRect().bottom - ctx.canvas.getBoundingClientRect().top : 0;

@@ -167,7 +167,8 @@
   // hay lugar). ctx: { nav, map, random, reachable }.
   function placeMats(n, existing, ctx) {
     const rnd = ctx.random || Math.random, map = ctx.map;
-    const spots = (map.pois || []).flatMap((p) => (p.spots && p.spots.length ? p.spots : [p]));
+    // (v1.14) ctx.avoid: puntos que una manta tampoco puede tapar (los juguetes de la granja).
+    const spots = (map.pois || []).flatMap((p) => (p.spots && p.spots.length ? p.spots : [p])).concat(ctx.avoid || []);
     const flowers = map.flowers || [];
     const links = (map.links || []).flatMap((l) => l.path.map(([x, y]) => ({ x, y })));
     const areas = map.matAreas || [];
@@ -213,7 +214,7 @@
   // ctx: { nav, map, random, reachable }. Devuelve { mats, changed }.
   // Contexto de colocación de una manta (lo que matFits necesita), con `others` como mantas vecinas.
   function fitContext(ctx, others) {
-    const map = ctx.map, spots = (map.pois || []).flatMap((p) => (p.spots && p.spots.length ? p.spots : [p]));
+    const map = ctx.map, spots = (map.pois || []).flatMap((p) => (p.spots && p.spots.length ? p.spots : [p])).concat(ctx.avoid || []); // (v1.14) y los juguetes
     const flowers = map.flowers || [];
     const links = (map.links || []).flatMap((l) => l.path.map(([x, y]) => ({ x, y })));
     return { nav: ctx.nav, mats: others, spots, flowers, links, spawn: map.spawn, reachable: ctx.reachable };

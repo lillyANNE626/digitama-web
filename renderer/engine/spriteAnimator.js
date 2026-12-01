@@ -43,7 +43,7 @@
       frameIndex = 0;
       elapsed = 0;
       lastTime = null;
-      fps = (speciesMap.fps && speciesMap.fps[nextName]) || DEFAULT_FPS[nextName] || 8;
+      fps = fpsFor(speciesMap, nextName);
       // once: se reproduce `times` veces (1 por defecto) y llama onDone.
       onComplete = opts.once ? (opts.onDone || (() => {})) : null;
       loopsLeft = opts.once ? Math.max(1, opts.times || 1) : 0;
@@ -101,7 +101,14 @@
     return { sheet: await window.loadImage(url(FALLBACK_SPECIES)), frames: window.FRAME_MAP[FALLBACK_SPECIES] };
   }
 
+  // (v1.12) fps de una animación de esta especie, como la reproduce el animador (FRAME_MAP.fps, o el
+  // valor por defecto). core/sharedActions.js lo usa para que las dos pantallas calculen igual.
+  function fpsFor(speciesMap, name) {
+    return (speciesMap && speciesMap.fps && speciesMap.fps[name]) || DEFAULT_FPS[name] || 8;
+  }
+
   window.createAnimator = createAnimator;
+  window.SpriteTiming = { DEFAULT_FPS, resolveFrames, fpsFor };
   window.loadSpeciesSprite = loadSpeciesSprite;
   window.spriteScale = spriteScale;
 })();

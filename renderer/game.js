@@ -70,6 +70,8 @@
   setInterval(() => {
     if (engine.isPaused()) return;
     const byPet = Core.tickPets(farm.pets, TICK_SECONDS * sim.speed);
+    // (v1.12) Acciones visuales de mascotas que ya no están (quitadas, Jogress): fuera del registro.
+    if (window.SharedActions) window.SharedActions.prune(farm.pets.map((p) => p.id));
     for (const [id, events] of Object.entries(byPet)) console.log(`[pet ${id}]`, events.join(', '));
     if (Object.values(byPet).some((e) => e.includes('evolved') || e.includes('died'))) GS.saveFarm();
     // (v1.10) Jogress: el aviso de cada pareja sale una sola vez, con la granja a la vista (si está el

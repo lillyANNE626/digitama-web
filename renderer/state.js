@@ -204,12 +204,25 @@ function normalizeWorld(w) {
   return out;
 }
 
+// Juguetes (v1.14, world/farmToys.js): sólo la posición de cada uno, { ball: { x, y }, … }. Lo que no tiene
+// forma válida se descarta (la granja lo vuelve a colocar al entrar). Partidas anteriores: {}.
+const PROP_KINDS = ["ball", "plush", "pinwheel", "dummy", "basket"];
+function normalizeProps(p) {
+  const out = {};
+  if (!p || typeof p !== "object" || Array.isArray(p)) return out;
+  for (const k of PROP_KINDS) {
+    const v = p[k];
+    if (v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y)) out[k] = { x: v.x, y: v.y };
+  }
+  return out;
+}
+
 // Valida y completa una granja leída del guardado (ids únicos, máximo MAX_PETS, activa válida).
 function normalizeFarm(raw) {
   // jogressSeen (v1.10): parejas ya anunciadas como desbloqueadas (ver core/jogress.js). Ausente en
   // partidas anteriores: arranca vacío.
   const seen = raw.jogressSeen && typeof raw.jogressSeen === "object" && !Array.isArray(raw.jogressSeen) ? raw.jogressSeen : {};
-  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true, jogressSeen: seen };
+  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true, jogressSeen: seen, props: normalizeProps(raw.props) };
   for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_PETS)) {
     const pet = migrate(p);
     if (!pet.id || farm.pets.some((q) => q.id === pet.id)) pet.id = null;
@@ -230,7 +243,7 @@ function normalizeFarm(raw) {
 function farmFromSinglePet(old) {
   const pet = Object.assign(migrate(old), { id: "p1", num: 1 });
   ensurePersonality(pet);
-  return { version: 2, pets: [pet], activePetId: "p1", nextNum: 2, lastSaved: old.lastSaved || Date.now(), world: {} };
+  return { version: 2, pets: [pet], activePetId: "p1", nextNum: 2, lastSaved: old.lastSaved || Date.now(), world: {}, props: {} };
 }
 
 // Escribe la granja migrada y sólo si se puede releer igual retira el guardado viejo.

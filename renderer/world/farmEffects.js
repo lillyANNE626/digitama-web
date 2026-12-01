@@ -31,6 +31,11 @@
       dustPuff: { row: 0, fps: 10, loop: false, anchor: [24, 32] },
       dirtParticles: { row: 1, fps: 12, loop: false, anchor: [24, 32] },
       groundReaction: { row: 2, fps: 12, loop: false, anchor: [24, 32] }
+    } },
+    // (v1.14) Destello chico del golpe al muñeco de entrenamiento (tres frames; el cuarto es vacío).
+    training: { src: 'sprites/world/toy_training_impact.png', cell: 48, anims: {
+      light: { row: 0, fps: 12, loop: false, anchor: [24, 40] },
+      heavy: { row: 1, fps: 12, loop: false, anchor: [24, 40] }
     } }
   };
   const MAX_EFFECTS = 16; // entre todas las mascotas; el más viejo de una sola vez deja lugar
