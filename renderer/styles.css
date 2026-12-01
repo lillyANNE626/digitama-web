@@ -171,3 +171,25 @@ html.web #web-footer{display:flex;position:absolute;left:180px;top:calc(380px + 
 #web-footer a.kofi:hover,#web-footer a.kofi:focus-visible{background:#8db6f5;color:#0b1220;text-decoration:none;}
 #web-footer a.kofi svg{flex:none;}
 #about-dev{opacity:.85;}
+
+/* Jogress Evolution (v1.10): ventana de confirmación (ver ui/jogressDialog.js). Mismo estilo que los paneles. */
+.jogress-dialog{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#050a14b3;}
+.jogress-dialog[hidden]{display:none;}
+.jogress-card{width:100%;max-width:340px;max-height:100%;overflow-y:auto;box-sizing:border-box;padding:14px 16px;background:var(--ui-navy);color:var(--ui-ink);border:1px solid var(--ui-cyan);border-radius:12px;box-shadow:0 0 18px #8bd4d640;font:12px/1.45 var(--ui-mono);}
+.jogress-card h2{margin:0 0 8px;font-size:14px;color:var(--ui-amber);}
+.jog-body{margin:0 0 10px;white-space:pre-line;}
+.jog-pick{margin:0 0 10px;}
+.jog-pick label{display:block;padding:3px 0;cursor:pointer;}
+.jog-visual{display:flex;align-items:flex-start;justify-content:center;gap:4px;margin:8px 0;}
+.jog-side{margin:0;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;font-size:11px;}
+.jog-side canvas{width:96px;height:96px;image-rendering:pixelated;background:#8bd4d61a;border-radius:8px;}
+.jog-result canvas{background:#ffc85722;}
+.jog-tag{min-height:1em;font-size:10px;color:var(--ui-ok);}
+.jog-arrow{align-self:center;color:var(--ui-cyan);}
+.jog-counts{display:flex;justify-content:space-between;gap:8px;margin:0;font-size:11px;color:var(--ui-cyan);}
+.jog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
+.jog-actions button{padding:7px 10px;border-radius:8px;font:11px var(--ui-mono);}
+.jog-actions .jog-cancel{background:#ffffff1f;}
+.jog-actions .jog-begin{background:var(--ui-ruby);}
+.jog-actions button:disabled{opacity:.5;cursor:default;}
+.jogress-dialog :focus-visible{outline:1px solid var(--ui-cyan);outline-offset:2px;}

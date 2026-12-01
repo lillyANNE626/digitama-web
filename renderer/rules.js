@@ -14,6 +14,10 @@
 //   Línea de Renamon:   Relemon → Viximon → Renamon → Kyubimon → Taomon → Sakuyamon
 //   Línea de Agumon:    Botamon → Koromon → Agumon → Greymon → MetalGreymon → WarGreymon
 //   Línea de Lilithmon: YukimiBotamon → Nyaromon → Salamon → BlackGatomon → LadyDevimon → Lilithmon
+//   Línea de Patamon (v1.10): Poyomon → Tokomon → Patamon → Angemon → MagnaAngemon → Seraphimon
+//   Línea de Guilmon (v1.10): Jyarimon → Gigimon → Guilmon → Growlmon → WarGrowlmon → Gallantmon
+//   Línea de Minervamon (v1.10): Conomon → Kokomon → Lopmon → Turuiemon → Monzaemon → Minervamon
+// Omnimon no tiene rama de entrada: sólo nace de la Jogress (ver renderer/core/jogress.js).
 // De Rookie en adelante todas usan los mismos umbrales de errores; con muchos errores un Rookie
 // pasa a Numemon.
 (function () {
@@ -35,6 +39,9 @@
     digitama_relemon: egg("relemon"),
     digitama_botamon: egg("botamon"),
     digitama_yukimibotamon: egg("yukimibotamon"),
+    digitama_poyomon: egg("poyomon"),
+    digitama_jyarimon: egg("jyarimon"),
+    digitama_conomon: egg("conomon"),
 
     // ---- Línea de Gabumon ----
     punimon: babyI("tsunomon"),
@@ -67,6 +74,30 @@
     blackgatomon: named(champion("ladydevimon"), "BlackGatomon"),
     ladydevimon: named(ultimate("lilithmon"), "LadyDevimon"),
     lilithmon: mega(),
+
+    // ---- Línea de Patamon (v1.10) ----
+    poyomon: babyI("tokomon"),
+    tokomon: babyII("patamon"),
+    patamon: rookie("angemon"),
+    angemon: champion("magnaangemon"),
+    magnaangemon: named(ultimate("seraphimon"), "MagnaAngemon"),
+    seraphimon: mega(),
+
+    // ---- Línea de Guilmon (v1.10) ----
+    jyarimon: babyI("gigimon"),
+    gigimon: babyII("guilmon"),
+    guilmon: rookie("growlmon"),
+    growlmon: champion("wargrowlmon"),
+    wargrowlmon: named(ultimate("gallantmon"), "WarGrowlmon"),
+    gallantmon: mega(),
+
+    // ---- Línea de Minervamon (v1.10) ----
+    conomon: babyI("kokomon"),
+    kokomon: babyII("lopmon"),
+    lopmon: rookie("turuiemon"),
+    turuiemon: champion("monzaemon"),
+    monzaemon: ultimate("minervamon"),
+    minervamon: mega(),
 
     // Sin rama que lleve a ellas: sólo se eligen desde el panel admin.
     sakuyamon_miko: mega(),

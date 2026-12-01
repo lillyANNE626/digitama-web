@@ -77,6 +77,7 @@
 
     exit() {
       this.token = null;
+      if (window.JogressDialog) window.JogressDialog.close(); // (v1.10) no deja la ventana colgada al salir
       [this.hud, this.buttons, this.bubble].forEach((e) => e && e.remove());
       this.hud = this.buttons = this.bubble = this.bars = null;
       clearTimeout(this.bubbleTimer);
@@ -146,11 +147,42 @@
       };
       if (this.state.dead) {
         mk('egg', t('btn.restartTitle'), () => this.restart(), t('btn.restart'));
+        this.jogressKey = ''; // (v1.10) una mascota muerta no tiene Jogress
         return;
       }
       BUTTONS.forEach(({ action, icon, key }) => {
         this.buttonEls[action] = mk(icon, `${label(action)} (${key.slice(-1)})`, () => this.doAction(action));
       });
+      // (v1.10) Jogress: el botón sólo existe mientras haya una pareja lista (ver core/jogress.js).
+      const partners = this.jogressPartners();
+      this.jogressKey = this.keyOf(partners);
+      if (partners.length) mk('star', t('jogress.button'), () => this.openJogress());
+    },
+
+    // Parejas con las que esta mascota puede hacer Jogress ahora (vacío si ninguna).
+    jogressPartners() {
+      return window.Jogress && this.farm && this.state ? window.Jogress.partnersOf(this.farm, this.state) : [];
+    },
+    keyOf(partners) { return partners.map((p) => p.id).join(','); },
+
+    openJogress() {
+      const partners = this.jogressPartners();
+      if (!partners.length || !window.JogressDialog) return;
+      window.JogressDialog.open({ farm: this.farm, pet: this.state, partners, onDone: (r) => this.afterJogress(r) });
+    },
+
+    // Resultado de la confirmación. Si falló, nada cambió: se avisa y se revisa el botón.
+    afterJogress(r) {
+      if (!r || !r.ok) {
+        const FAIL = { state: 'jogress.fail.state', friendship: 'jogress.fail.friendship', missing: 'jogress.fail.missing', save: 'jogress.fail.save', busy: 'jogress.fail.busy' };
+        this.toast(t(FAIL[r && r.reason] || 'jogress.fail.default'));
+        this.renderButtons();
+        return;
+      }
+      // La granja ya cambió (ver Jogress.perform): se vuelve a ella, que sincroniza las vistas y
+      // sigue al Omnimon.
+      this.engine.setScreen('farm');
+      if (window.farmScreen && window.farmScreen.afterJogress) window.farmScreen.afterJogress(r);
     },
 
     sparkle(target) {
@@ -182,7 +214,8 @@
     updateHud() {
       if (!this.bars) return;
       const s = this.state;
-      if (this.shownDead !== s.dead) this.renderButtons();
+      // Cambió la amistad, la especie o la granja: el botón de Jogress se reevalúa (v1.10).
+      if (this.shownDead !== s.dead || this.jogressKey !== this.keyOf(this.jogressPartners())) this.renderButtons();
 
       BARS.forEach(({ key }) => {
         const v = Math.max(0, Math.min(100, s[key] ?? 0));

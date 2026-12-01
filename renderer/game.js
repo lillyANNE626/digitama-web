@@ -72,6 +72,15 @@
     const byPet = Core.tickPets(farm.pets, TICK_SECONDS * sim.speed);
     for (const [id, events] of Object.entries(byPet)) console.log(`[pet ${id}]`, events.join(', '));
     if (Object.values(byPet).some((e) => e.includes('evolved') || e.includes('died'))) GS.saveFarm();
+    // (v1.10) Jogress: el aviso de cada pareja sale una sola vez, con la granja a la vista (si está el
+    // detalle abierto, espera a la próxima vuelta sin marcarse). Ver core/jogress.js.
+    if (window.Jogress && window.farmScreen && window.farmScreen.isActive && window.farmScreen.isActive()) {
+      const fresh = window.Jogress.markUnlocked(farm);
+      if (fresh.length) {
+        GS.saveFarm();
+        window.farmScreen.flashNotice(fresh[0].a.id, { icon: 'star', text: window.I18n.t('jogress.unlocked'), priority: 7 });
+      }
+    }
     engine.notify('onStateChange', byPet);
     if (window.adminPanel) window.adminPanel.refresh();
   }, TICK_SECONDS * 1000);

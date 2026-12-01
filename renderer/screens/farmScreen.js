@@ -78,6 +78,7 @@
 
   const screen = {
     async enter({ engine, farm, GS, world }) {
+      this.active = true;
       this.engine = engine; this.farm = farm; this.GS = GS; this.world = world || null;
       this.drag = null; this.pan = null;
       this.nav = this.nav || window.FarmNav.createNav(window.FARM_MAP);
@@ -121,6 +122,7 @@
     },
 
     exit() {
+      this.active = false; // (v1.10) para mostrar avisos sólo cuando la granja está en pantalla
       this.token = null; this.fps = null; this.drag = null; this.pan = null;
       if (window.audioManager) window.audioManager.setListener(null); // fuera de la granja, sin cascada
       for (const v of (this.views || new Map()).values()) { v.celebrating = false; v.held = false; }
@@ -305,6 +307,26 @@
       this.addBtn.classList.toggle('blocked', full);
       this.addBtn.title = full ? t('farm.full', { max: this.GS.MAX_PETS }) : t('farm.add');
     },
+
+    // (v1.10) Después de una Jogress: la granja ya cambió en el core. Acá sólo se sincronizan las
+    // vistas (sale uno, entra el Omnimon), queda elegido y la cámara lo sigue, y se avisa en dos
+    // tiempos. Ningún paso de esta animación cambia el resultado.
+    async afterJogress(r) {
+      const omni = r.omnimon;
+      this.GS.setActivePet(omni.id, this.farm);
+      await this.syncViews();
+      this.updateAddBtn();
+      this.setFollow(true);
+      if (window.audioManager) window.audioManager.play('evolve');
+      const [keepSp, goneSp] = r.species;
+      const a = window.Notices.displayName(keepSp), b = window.Notices.displayName(goneSp);
+      this.flashNotice(omni.id, { icon: 'star', text: t('jogress.intro'), priority: 7, anim: 'celebrate' });
+      setTimeout(() => this.flashNotice(omni.id, { icon: 'star', text: t('jogress.done', { a, b }), priority: 7, anim: 'celebrate' }), 2800);
+      if (window.adminPanel) window.adminPanel.refresh();
+    },
+
+    // Si la granja es lo que se ve ahora (no el detalle ni un diálogo).
+    isActive() { return !!this.active; },
 
     // Nueva mascota: un huevo (máximo MAX_PETS); queda elegida y la cámara va a buscarla.
     async addPet() {

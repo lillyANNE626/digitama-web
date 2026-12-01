@@ -205,7 +205,10 @@ function normalizeWorld(w) {
 
 // Valida y completa una granja leída del guardado (ids únicos, máximo MAX_PETS, activa válida).
 function normalizeFarm(raw) {
-  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true };
+  // jogressSeen (v1.10): parejas ya anunciadas como desbloqueadas (ver core/jogress.js). Ausente en
+  // partidas anteriores: arranca vacío.
+  const seen = raw.jogressSeen && typeof raw.jogressSeen === "object" && !Array.isArray(raw.jogressSeen) ? raw.jogressSeen : {};
+  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true, jogressSeen: seen };
   for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_PETS)) {
     const pet = migrate(p);
     if (!pet.id || farm.pets.some((q) => q.id === pet.id)) pet.id = null;
