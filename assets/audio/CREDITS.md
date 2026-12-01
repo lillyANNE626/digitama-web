@@ -33,6 +33,7 @@ sin modificar, sólo renombrados. CC0 no exige atribución; se la damos igual.
 | `ball_bounce.ogg` | Rebote de la pelota al detenerse en la pradera | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` | CC0 1.0 |
 | `foliage_rustle.ogg` | Roce del pasto (pastizal, flores) y de las hojas (árbol) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` | CC0 1.0 |
 | `mat_settle.ogg` | Acomodarse en la manta de descanso (v1.8) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` | CC0 1.0 |
+| `ground_land.ogg` | Aterrizaje suave sobre tierra (v1.11) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` (`python -I tools/audio/make-sfx.py assets/audio/sfx ground_land.ogg`) | CC0 1.0 |
 
 Para regenerarlos: `python -I tools/audio/make-sfx.py assets/audio/sfx` (necesita numpy y ffmpeg;
 semilla fija, sale siempre igual).

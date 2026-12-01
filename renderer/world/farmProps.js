@@ -197,6 +197,87 @@
     return out;
   }
 
+  // ---- Camas personales (v1.11) ----
+
+  // Cama guardada en una mascota: { x, y, color } con números finitos y un color conocido.
+  function bedValid(b) {
+    return !!b && Number.isFinite(b.x) && Number.isFinite(b.y) && typeof b.color === 'string' && Object.prototype.hasOwnProperty.call(MAT_COLORS, b.color);
+  }
+
+  // Mantas de las camas de cada mascota (pet.bed, persistente), en el orden de `pets`.
+  // - Mascota sin cama (partida anterior o recién nacida): se le asigna una con placeMats.
+  // - Cama guardada que ya no es válida (datos rotos, o no cabe / no hay camino): se descarta y se
+  //   le asigna otra. Las que están bien no se mueven.
+  // La manta de cada cama es la misma objeto mientras la cama no cambie (su `slot` tiene identidad).
+  // Idempotente: una segunda pasada con las mismas mascotas no cambia nada.
+  // ctx: { nav, map, random, reachable }. Devuelve { mats, changed }.
+  // Contexto de colocación de una manta (lo que matFits necesita), con `others` como mantas vecinas.
+  function fitContext(ctx, others) {
+    const map = ctx.map, spots = (map.pois || []).flatMap((p) => (p.spots && p.spots.length ? p.spots : [p]));
+    const flowers = map.flowers || [];
+    const links = (map.links || []).flatMap((l) => l.path.map(([x, y]) => ({ x, y })));
+    return { nav: ctx.nav, mats: others, spots, flowers, links, spawn: map.spawn, reachable: ctx.reachable };
+  }
+
+  // (v1.11) Destino válido para mover una cama: mismas reglas que al colocarla (matFits).
+  function bedMoveOk(mat, p, mats, ctx) {
+    return matFits(p, fitContext(ctx, mats.filter((o) => o !== mat)));
+  }
+
+  // (v1.11) Área para agarrar una cama: todo el dibujo (48×32 con su anclaje) más un margen, no sólo la
+  // huella de los pies. Si se superponen varias, gana la de centro más cercano. `skip` la deja afuera.
+  const GRAB = { left: 28, right: 28, up: 31, down: 9 };
+  function matAt(mats, x, y, skip) {
+    let best = null, bestD = Infinity;
+    for (const m of mats) {
+      if (m === skip) continue;
+      if (x < m.x - GRAB.left || x > m.x + GRAB.right || y < m.y - GRAB.up || y > m.y + GRAB.down) continue;
+      const d = Math.hypot(x - m.x, y - (m.y - 10)); // centro del cojín
+      if (d < bestD) { bestD = d; best = m; }
+    }
+    return best;
+  }
+
+  // (v1.11) Punto donde soltar una cama: si `p` no es válido, el más cercano válido a menos de `radius`
+  // px (48 por defecto: una suelta bastante torcida igual cuenta). null si no hay ninguno.
+  function bedDropPoint(mat, p, mats, ctx, radius = 48, step = 4) {
+    const cands = [];
+    for (let dy = -radius; dy <= radius; dy += step) for (let dx = -radius; dx <= radius; dx += step) {
+      const d = Math.hypot(dx, dy);
+      if (d <= radius) cands.push({ x: Math.round(p.x + dx), y: Math.round(p.y + dy), d });
+    }
+    cands.sort((a, b) => a.d - b.d);
+    for (const c of cands) if (bedMoveOk(mat, c, mats, ctx)) return { x: c.x, y: c.y };
+    return null;
+  }
+
+  function assignBeds(pets, prev, ctx) {
+    const fitCtx = (others) => fitContext(ctx, others);
+    const idOf = (pet) => `bed-${pet.id}`;
+    const mats = [];
+    let changed = false;
+    for (const pet of pets) {
+      const b = pet.bed;
+      if (!b) continue;
+      const fits = bedValid(b) && matFits({ x: b.x, y: b.y }, fitCtx(mats));
+      if (!fits) { pet.bed = null; changed = true; continue; }
+      const old = (prev || []).find((m) => m.id === idOf(pet));
+      mats.push(old && old.x === b.x && old.y === b.y && old.color === b.color ? old : makeMat(idOf(pet), b.x, b.y, b.color));
+    }
+    const missing = pets.filter((p) => !p.bed);
+    if (missing.length) {
+      const placed = placeMats(missing.length, mats, ctx);
+      missing.forEach((pet, i) => {
+        const m = placed[i];
+        if (!m) return;
+        pet.bed = { x: m.x, y: m.y, color: m.color };
+        mats.push(makeMat(idOf(pet), m.x, m.y, m.color));
+        changed = true;
+      });
+    }
+    return { mats, changed };
+  }
+
   // ---- Dibujo ----
 
   // Mantas: debajo de todas las mascotas (son planas; quien se acomoda queda encima).
@@ -204,7 +285,9 @@
     for (const m of mats) {
       const img = images.mats[m.color] || images.mats.coral;
       if (!img) continue;
-      const x = (m.x - MAT.anchor[0] - view.camX) * view.scale, y = (m.y - MAT.anchor[1] - view.camY) * view.scale;
+      // (v1.11) dx/dy: posición de dibujo mientras se mueve o vuelve (no la real).
+      const mx = m.dx != null ? m.dx : m.x, my = m.dy != null ? m.dy : m.y;
+      const x = (mx - MAT.anchor[0] - view.camX) * view.scale, y = (my - MAT.anchor[1] - view.camY) * view.scale;
       const w = MAT.w * view.scale, h = MAT.h * view.scale;
       if (x > view.width || y > view.height || x + w < 0 || y + h < 0) continue;
       ctx.drawImage(img, matFrame(m, now) * MAT.w, 0, MAT.w, MAT.h, Math.round(x), Math.round(y), w, h);
@@ -226,5 +309,5 @@
     return out;
   }
 
-  window.FarmProps = { FLOWER, MAT, MAT_COLORS, FRAMES, recolor, rgbToHsl, hslToRgb, load, images, flowerFrame, makeMat, seatOf, matFrame, matFits, placeMats, drawMats, flowerItems };
+  window.FarmProps = { FLOWER, MAT, MAT_COLORS, FRAMES, recolor, rgbToHsl, hslToRgb, load, images, flowerFrame, makeMat, seatOf, matFrame, matFits, placeMats, assignBeds, bedValid, fitContext, bedMoveOk, bedDropPoint, matAt, drawMats, flowerItems };
 })();

@@ -16,6 +16,12 @@
   const VIEW_SCALE = 2;      // mapa a ×2: píxeles parejos y la mascota en proporción al mundo
   const SPRITE_HEIGHT = 128; // sheets viejos (DS, walkA/walkB): alto objetivo del walk en pantalla
   const DRAG_THRESHOLD = 4;
+  // (v1.11) Levantar una mascota: elevación sólo visual (la posición lógica no cambia), sombra en el
+  // suelo y un rebote corto al aterrizar.
+  const LIFT_PX = 11;   // px del mapa (×VIEW_SCALE en pantalla); dentro de 8–14
+  const LIFT_RATE = 9;  // 1/s: la transición dura ~120 ms
+  const LAND_MS = 300;  // duración del rebote de aterrizaje
+  const BED_RETURN_MS = 220; // (v1.11) una cama que no puede quedar en el destino vuelve en esta transición
   const MOVING_FPS = 30;     // render mientras algo se mueve o anima (en reposo, los 8fps del motor)
   const EFFECTS_FPS = 15;    // sólo efectos (6-12 fps cada uno): alcanza sin forzar 30
   const PAUSE_MS = window.PetBehavior.CONFIG.idleMs;
@@ -123,6 +129,7 @@
 
     exit() {
       this.active = false; // (v1.10) para mostrar avisos sólo cuando la granja está en pantalla
+      this.releaseBedDrag(); // (v1.11) una cama a medio mover vuelve a su lugar y nadie la tiene reservada
       this.token = null; this.fps = null; this.drag = null; this.pan = null;
       if (window.audioManager) window.audioManager.setListener(null); // fuera de la granja, sin cascada
       for (const v of (this.views || new Map()).values()) { v.celebrating = false; v.held = false; }
@@ -161,20 +168,137 @@
     // (v1.8) Una manta por cada Digimon en la granja. Faltan: se agregan en lugares al azar viables
     // (FarmProps.placeMats: suelo libre, lejos de todo y con camino). Sobran: se quita una que nadie
     // esté usando. Las que quedan no se mueven: las posiciones se calculan sólo acá.
+    // (v1.11) Las camas son personales: cada mascota guarda la suya en pet.bed (ver FarmProps.assignBeds).
+    // ---- Camas desplazables (v1.11) ----
+    // Una cama se toca por su cojín (FarmProps.matAt). Sólo se mueven las desocupadas: si alguien
+    // descansa en ella o va hacia ella, no se toca. Mientras se arrastra, `moving` la saca de los
+    // destinos de todas las mascotas y sus visitas hacia ella se cortan. La posición real sólo cambia
+    // al soltarla en un lugar válido (matFits, las mismas reglas que al colocarla); si no, vuelve con
+    // una transición corta. Lo que se guarda es pet.bed de su dueña, nada más.
+    mapPoint(x, y) { return { x: this.camX + x / VIEW_SCALE, y: this.camY + y / VIEW_SCALE }; },
+
+    bedAtPoint(x, y) {
+      const p = this.mapPoint(x, y);
+      return window.FarmProps.matAt(this.mats, p.x, p.y, null);
+    },
+
+    startBedDrag(m, x, y, now) {
+      const views = [...this.views.values()];
+      if (m.back || this.brain.physicallyOn(m.slot, views)) return false; // descansando encima o volviendo: no se toca
+      for (const v of views) {
+        if (v.behavior && v.behavior.visit && v.behavior.visit.slot === m.slot) this.brain.interrupt(v, now);
+      }
+      m.moving = true;
+      m.dx = m.x; m.dy = m.y;
+      const p = this.mapPoint(x, y);
+      this.bedDrag = { mat: m, offset: { dx: p.x - m.x, dy: p.y - m.y }, start: { x, y }, moved: false };
+      return true;
+    },
+
+    endBedDrag(now) {
+      const bd = this.bedDrag;
+      this.bedDrag = null;
+      const m = bd.mat;
+      if (!bd.moved) { this.clearBedDrag(m); return; } // un click: nada cambia
+      const P = window.FarmProps, spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
+      // Si la suelta cae cerca de un lugar válido (a menos de 32 px), se usa ese: no hace falta acertar al píxel.
+      const near = { x: Math.round(m.dx), y: Math.round(m.dy) };
+      const target = P.bedDropPoint(m, near, this.mats, { nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p) });
+      const ok = !!target;
+      if (ok) {
+        m.x = target.x; m.y = target.y;
+        m.slot.x = m.x; m.slot.y = m.y + P.MAT.seatDy; // mismo objeto slot: las visitas lo siguen
+        this.clearBedDrag(m);
+        const pet = this.farm.pets.find((p) => `bed-${p.id}` === m.id);
+        if (pet) pet.bed = { x: m.x, y: m.y, color: m.color };
+        this.GS.saveFarm(this.farm);
+        sfx('matSettle');
+      } else {
+        m.back = { fromX: m.dx, fromY: m.dy, start: now }; // vuelve a su lugar (updateBeds)
+      }
+    },
+
+    // Suelta la cama sin guardar nada (al salir de la granja o si el arrastre se corta).
+    releaseBedDrag() {
+      if (this.bedDrag) { this.clearBedDrag(this.bedDrag.mat); this.bedDrag = null; }
+    },
+
+    clearBedDrag(m) {
+      m.moving = false; delete m.dx; delete m.dy; delete m.back;
+    },
+
+    // Transición de vuelta de una cama que no quedó en un lugar válido.
+    updateBeds(now) {
+      for (const m of this.mats) {
+        if (!m.back) continue;
+        const t = Math.min(1, (now - m.back.start) / BED_RETURN_MS), k = 1 - (1 - t) * (1 - t);
+        m.dx = m.back.fromX + (m.x - m.back.fromX) * k;
+        m.dy = m.back.fromY + (m.y - m.back.fromY) * k;
+        if (t >= 1) this.clearBedDrag(m);
+      }
+    },
+
+    // (v1.11) Elevación de la mascota arrastrada: sube cuando el arrastre ya se movió y baja al soltarla
+    // (o al cancelarse: exit() la suelta). Sólo es visual.
+    updateLift(dt) {
+      for (const v of this.views.values()) {
+        const target = this.drag && this.drag.moved && this.drag.view === v ? 1 : 0;
+        const cur = v.lift || 0;
+        v.lift = Math.abs(target - cur) < 0.01 ? target : cur + (target - cur) * Math.min(1, dt * LIFT_RATE);
+      }
+    },
+
+    // (v1.11) Aterrizaje: sobre una cama libre, la mascota se acomoda en su punto de descanso y la
+    // cama se comprime (sonido matSettle). En cualquier otro lugar, pasto (material predeterminado,
+    // hasta que farmMap tenga materiales): hojas y un rebote corto. Un solo evento por arrastre.
+    // Material del suelo en un punto del mapa: 'dirt' si cae en una región de tierra (FARM_MAP.materials),
+    // si no 'grass'. Punto en polígono (ray casting); las regiones son pocas.
+    surfaceAt(x, y) {
+      for (const poly of (window.FARM_MAP.materials && window.FARM_MAP.materials.dirt) || []) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [xi, yi] = poly[i], [xj, yj] = poly[j];
+          if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        if (inside) return 'dirt';
+      }
+      return 'grass';
+    },
+
+    landOn(v, now) {
+      v.landAt = now;
+      const feet = v.agent;
+      const others = [...this.views.values()].filter((o) => o !== v);
+      const bed = this.mats.find((m) => Math.abs(m.slot.x - feet.x) <= 24 && Math.abs(m.slot.y - feet.y) <= 14
+        && !this.brain.slotInUse(m.slot, others));
+      if (bed) {
+        Object.assign(v.agent, { x: bed.slot.x, y: bed.slot.y, zone: 'pradera', path: [] });
+        bed.pressAt = now;
+        this.saveAgent(v.pet, v.agent);
+        sfx('matSettle');
+        return 'bed';
+      }
+      // Tierra: polvo chico y un thud suave (no una caída). Pasto (lo demás): hojas y roce.
+      if (this.surfaceAt(feet.x, feet.y) === 'dirt') {
+        if (this.effects) this.effects.spawn('ground.dustPuff', feet.x, feet.y, { at: now });
+        sfx('groundLand');
+        return 'dirt';
+      }
+      if (this.effects) this.effects.spawn('foliage.grassMovement', feet.x + 6, feet.y + 6, { at: now });
+      sfx('foliageRustle');
+      return 'grass';
+    },
+
+    // Las que no tienen (partida anterior o mascota nueva) se asignan acá, y las inválidas se reparan.
+    // Al quitar una mascota, su cama desaparece con ella.
     syncMats() {
-      const P = window.FarmProps, want = this.views.size, views = [...this.views.values()];
-      while (this.mats.length > want) {
-        const i = this.mats.findIndex((m) => !this.brain.slotInUse(m.slot, views));
-        if (i < 0) break; // todas en uso: se quita después
-        this.mats.splice(i, 1);
-      }
-      if (this.mats.length < want) {
-        const spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
-        this.mats.push(...P.placeMats(want - this.mats.length, this.mats, {
-          nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p)
-        }));
-      }
+      const P = window.FarmProps, spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
+      const r = P.assignBeds(this.farm.pets, this.mats, {
+        nav: this.nav, map: window.FARM_MAP, reachable: (p) => !!this.brain.route(from, p)
+      });
+      this.mats = r.mats;
       this.brain.setMats(this.mats);
+      if (r.changed && this.GS) this.GS.saveFarm(this.farm);
     },
 
     // (v1.8) Panel admin: un microevento ya, cerca de la mascota elegida (así se ve y puede reaccionar).
@@ -612,6 +736,9 @@
         this.drag = { view: v, start: { x, y }, offset: { dx: x - f.x, dy: y - f.y }, moved: false };
         return;
       }
+      // (v1.11) Prioridad: mascota (arriba), después cama desocupada, después cámara.
+      const m = e.button === 0 ? this.bedAtPoint(x, y) : null;
+      if (m && this.startBedDrag(m, x, y, performance.now())) return;
       if (e.button === 0 || e.button === 2) {
         this.pan = { x, y, camX: this.cam.x, camY: this.cam.y, moved: false };
       }
@@ -631,6 +758,15 @@
         }
         return;
       }
+      const bd = this.bedDrag;
+      if (bd) { // (v1.11) la cama sigue al puntero (sólo visual hasta soltarla)
+        if (!bd.moved && Math.hypot(x - bd.start.x, y - bd.start.y) > DRAG_THRESHOLD) bd.moved = true;
+        if (bd.moved) {
+          bd.mat.dx = this.camX + x / VIEW_SCALE - bd.offset.dx;
+          bd.mat.dy = this.camY + y / VIEW_SCALE - bd.offset.dy;
+        }
+        return;
+      }
       const d = this.drag;
       if (!d) return;
       if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > DRAG_THRESHOLD) d.moved = true;
@@ -643,6 +779,7 @@
 
     onPointerUp() {
       if (this.pan) { this.pan = null; return; }
+      if (this.bedDrag) { this.endBedDrag(performance.now()); return; }
       const d = this.drag;
       if (!d) return;
       this.drag = null;
@@ -653,6 +790,7 @@
         const p = this.nav.snap(v.agent.x, v.agent.y);
         Object.assign(v.agent, { x: p.x, y: p.y, zone: p.zone, path: [] });
         this.saveAgent(v.pet, v.agent);
+        this.landOn(v, performance.now()); // (v1.11) aterrizaje: cama, pasto o rebote (un solo evento)
         this.GS.saveFarm(this.farm);
         v.nextWalkAt = performance.now() + rand(...PAUSE_MS);
       } else {
@@ -688,7 +826,9 @@
       const bob = active && !this.facing(v) && !window.PetCore.isEgg(s) ? Math.sin(((now - v.bobStart) / 1000) * Math.PI) * 3 : 0;
       const feet = this.toScreen(v.agent.x, v.agent.y);
       const w = rect.w * v.scale, h = rect.h * v.scale;
-      return { rect, feet, w, h, x: Math.round(feet.x - w / 2), y: Math.round(feet.y - h + bob), flip: !!v.flip };
+      const lift = Math.round((v.lift || 0) * LIFT_PX * VIEW_SCALE);
+      const land = v.landAt != null && now - v.landAt < LAND_MS ? Math.sin(((now - v.landAt) / LAND_MS) * Math.PI) * 3 : 0;
+      return { rect, feet, w, h, lift, x: Math.round(feet.x - w / 2), y: Math.round(feet.y - h + bob - lift + land), flip: !!v.flip };
     },
 
     // Capa de sprites (dos canvas del tamaño del principal, creados una vez y reusados): se
@@ -728,6 +868,8 @@
       const dt = Math.min(0.1, (now - (this.lastRender || now)) / 1000);
       this.lastRender = now;
       const views = [...this.views.values()].filter((v) => v.anim);
+      this.updateLift(dt);
+      this.updateBeds(now);
       this.brain.update(views, now, dt);
       this.effects.prune(now);
       const camMoving = this.updateCamera(width, height, dt, now);
@@ -764,6 +906,16 @@
       for (const v of sorted) {
         const d = v.drawn;
         if (!d) continue;
+        if (d.lift > 0.5) { // (v1.11) sombra en el suelo mientras está levantada: más tenue y chica a más altura
+          const k = Math.min(1, d.lift / (LIFT_PX * VIEW_SCALE));
+          ctx.save();
+          ctx.globalAlpha = 0.45 * (1 - 0.35 * k);
+          ctx.fillStyle = '#0b1220';
+          ctx.beginPath();
+          ctx.ellipse(d.feet.x, d.feet.y - 1, 15 + 4 * (1 - k), 5 + 2 * (1 - k), 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
         if (many && v.pet.id === this.farm.activePetId) {
           ctx.save();
           ctx.strokeStyle = '#8bd4d6';

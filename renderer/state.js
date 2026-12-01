@@ -124,6 +124,7 @@ const DEFAULT_STATE = (species = randomEgg()) => ({
   farmX: null, farmY: null, farmZone: null, // posición en la DigiFarm (px del mapa; ver world/farmMap.js)
   personality: null,   // uno de PERSONALITIES; se completa al cargar (ver ensurePersonality)
   lastSocialAt: null,  // ageMinutes del último bonus social (ver PetCore.socialBonus)
+  bed: null,           // (v1.11) cama personal {x, y, color}; la asigna FarmProps.assignBeds
   calls: {},
   lastSaved: Date.now()
 });
@@ -440,7 +441,7 @@ function setPersonality(pet, trait) {
 // Reinicia una mascota en el mismo objeto (las pantallas comparten la referencia).
 // Conserva su identidad (con su rasgo) y su lugar en la granja.
 function newGame(s) {
-  const keep = { id: s.id, num: s.num, generation: (s.generation || 1) + 1, farmX: s.farmX, farmY: s.farmY, farmZone: s.farmZone, evoLocked: s.evoLocked, personality: s.personality };
+  const keep = { id: s.id, num: s.num, generation: (s.generation || 1) + 1, farmX: s.farmX, farmY: s.farmY, farmZone: s.farmZone, evoLocked: s.evoLocked, personality: s.personality, bed: s.bed || null };
   const egg = freshEgg(current && current.pets.includes(s) ? current : null, s);
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, DEFAULT_STATE(egg), keep);

@@ -47,6 +47,11 @@
       meetMs: { greet: 3000, play: 5000, company: [7000, 11000] },
       meetMaxExtraMs: 5000          // tope si una animación no termina
     },
+    // (v1.11) Camas personales: al elegir una cama para descansar, la propia es la primera opción con
+    // esta probabilidad (si está libre); si no, el orden de siempre (la más cercana).
+    // Convivencia (ver planInspect): cuánto tarda en volver a mirar la cama de la que se ocupó, y cuánto
+    // se queda mirando (curiosa más, tranquila menos).
+    bed: { ownPreference: 0.8, inspectCooldownMs: 90000, observeMs: 2600 },
     visit: {
       reach: 800,                   // largo máximo del camino (de la pradera a la cima por las rampas ~700)
       approachExtraMs: 5000,        // margen sobre el tiempo de caminata esperado
@@ -445,6 +450,8 @@
     // nombra), o si está parada encima por otro motivo (descansando, en un encuentro). Sale de las
     // visitas de las demás: no hay reservas que liberar, se suelta solo al terminar o cortarse.
     function spotTaken(slot, poi, v, views) {
+      // (v1.11) Una cama que alguien está moviendo no se elige como destino (ver farmScreen: bed drag).
+      if (slot.mat && slot.mat.moving) return true;
       return views.some((o) => o !== v && (
         (o.behavior && o.behavior.visit && o.behavior.visit.slot === slot)
         || (!o.walking && o.agent.zone === poi.zone && Math.hypot(o.agent.x - slot.x, o.agent.y - slot.y) < CONFIG.visit.spotTaken)));
@@ -454,9 +461,14 @@
     // lejano, y de ésos el primero libre al que hay camino. Devuelve { slot, spot, path } o null
     // (el lugar está lleno o no se llega).
     // (v1.8) skipHere: en un lugar repartido (flores, mantas) se saltea el punto donde ya está.
-    function pickSpot(v, poi, views, reach, skipHere) {
+    // noPref: visita pedida (panel admin, pruebas): va al punto más cercano, sin preferir la cama propia.
+    function pickSpot(v, poi, views, reach, skipHere, forceOwn, noPref) {
       const a = v.agent;
       const byDistance = spotsOf(poi).slice().sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y));
+      // (v1.11) La cama propia primero, con CONFIG.bed.ownPreference (si la mascota tiene una y está libre).
+      // forceOwn: después de mirarla, si quedó libre, se va directo. Sin cama propia no se consume azar.
+      const own = poi === MAT_POI && v.pet && !noPref ? byDistance.find((s) => s.mat && s.mat.id === `bed-${v.pet.id}`) : null;
+      if (own && (forceOwn || rand(0, 1) < CONFIG.bed.ownPreference)) byDistance.unshift(byDistance.splice(byDistance.indexOf(own), 1)[0]);
       const [jx, jy] = CONFIG.visit.jitter;
       for (const slot of byDistance) {
         if (spotTaken(slot, poi, v, views)) continue;
@@ -489,8 +501,12 @@
       while (scored.length) {
         const poi = pickWeighted(scored);
         scored.splice(scored.findIndex(([p]) => p === poi), 1);
-        const got = pickSpot(v, poi, views, reach, !only && poi.spread);
-        if (got) return Object.assign({ poi }, got);
+        // (v1.11) Su cama está ocupada: antes de elegir otra, mira desde cerca (planInspect).
+        if (poi === MAT_POI && !only) { const insp = planInspect(v, views, now, reach); if (insp) return insp; }
+        // Después de mirarla, si quedó libre, va a la suya (forceOwn).
+        const forceOwn = !only && poi === MAT_POI && !!state(v, now).inspectedBed;
+        const got = pickSpot(v, poi, views, reach, !only && poi.spread, forceOwn, !!only);
+        if (got) { if (poi === MAT_POI) state(v, now).inspectedBed = false; return Object.assign({ poi }, got); }
         if (spotsOf(poi).every((s) => spotTaken(s, poi, v, views))) stats.visits.full++;
       }
       return null;
@@ -500,15 +516,61 @@
       const st = state(v, now);
       st.mode = 'visit';
       st.lookAt = null;
-      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
+      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, inspect: plan.inspect || null, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
       stats.visits.started++;
       v.agent.path = plan.path;
       v.walking = true;
       v.anim.play('walk');
     }
 
+    // (v1.11) Convivencia. Su cama está ocupada (por alguien que descansa, o porque otra va hacia ella)
+    // y decide descansar ahí: antes de buscar otra, va a un punto cercano y la mira. No ocupa la cama
+    // ni despierta a nadie; el cooldown (CONFIG.bed.inspectCooldownMs, reloj del cerebro) evita que
+    // repita la secuencia. Devuelve un plan de visita con `inspect`, o null.
+    const OBSERVE_OFFSETS = [[0, 44], [44, 0], [-44, 0], [0, -44], [34, 30], [-34, 30], [34, -30], [-34, -30]];
+    function planInspect(v, views, now, reach) {
+      const st = state(v, now);
+      if (!v.pet || now < (st.inspectReadyAt || 0)) return null;
+      const bed = MAT_POI.spots.find((s) => s.mat && s.mat.id === `bed-${v.pet.id}`);
+      if (!bed || bed.mat.moving || !spotTaken(bed, MAT_POI, v, views)) return null;
+      if (rand(0, 1) >= CONFIG.bed.ownPreference) return null;
+      // Quién está ahí: ocupante físico o la mascota que va hacia la cama (para no pisarla).
+      const occupant = views.find((o) => o !== v && ((o.behavior && o.behavior.visit && o.behavior.visit.slot === bed)
+        || (!o.walking && Math.hypot(o.agent.x - bed.x, o.agent.y - bed.y) < CONFIG.visit.spotTaken)));
+      for (const [dx, dy] of OBSERVE_OFFSETS) {
+        const spot = { x: bed.x + dx, y: bed.y + dy, zone: MAT_POI.zone };
+        if (!nav.walkable(spot.x, spot.y, spot.zone)) continue;
+        if (views.some((o) => o !== v && Math.hypot(o.agent.x - spot.x, o.agent.y - spot.y) < 22)) continue; // no superponer
+        const path = route(v.agent, spot);
+        if (path && path.length && segLen(path, v.agent) <= reach) {
+          return { poi: MAT_POI, slot: spot, spot, path, inspect: { bed, occupant: occupant ? occupant.pet.id : null } };
+        }
+      }
+      return null;
+    }
+
+    // Llegó a mirar la cama: se queda quieta mirándola, se muestra la interrogación y, al terminar la
+    // estadía, decide de nuevo (con forceOwn si la cama quedó libre; si no, busca otra cama o sigue su
+    // rutina). No cambia ninguna estadística fisiológica.
+    function inspectArrive(v, now) {
+      const st = state(v, now), ins = st.visit.inspect, poi = st.visit.poi, slot = st.visit.slot;
+      const p = v.pet.personality;
+      const mood = p === 'curioso' ? 1.5 : p === 'tranquilo' ? 0.6 : 1; // curiosa mira más; tranquila busca otra antes
+      const observe = CONFIG.bed.observeMs * mood;
+      st.visit = null;
+      settle(v, now, observe);
+      st.mode = 'visit';
+      st.visit = { poi, slot, phase: 'stay', until: now + observe, inspect: ins };
+      st.inspectReadyAt = now + CONFIG.bed.inspectCooldownMs;
+      st.inspectedBed = true;
+      faceToward(v, ins.bed.x);
+      st.lookAt = null;
+      react(v, 'question', now, 300);
+    }
+
     // Llegó: se queda su rato con la actividad del lugar.
     function arrive(v, now) {
+      if (state(v, now).visit && state(v, now).visit.inspect) return inspectArrive(v, now);
       const st = state(v, now), poi = st.visit.poi, slot = st.visit.slot || poi, variant = st.visit.variant, manual = st.visit.manual, act0 = ACTIVITY[poi.activity] || ACTIVITY.watch;
       const stay = span(poi.stayMs) * (poi.activity === 'rest' || poi.activity === 'mat' ? traitOf(v).restFactor : 1);
       st.visit = null;      // (llegó: no cuenta como cancelada)
@@ -997,6 +1059,11 @@
     }
     // ¿Alguna mascota va hacia ese punto o está en él? (la granja no quita una manta en uso)
     const slotInUse = (slot, views) => views.some((o) => o.behavior && o.behavior.visit && o.behavior.visit.slot === slot);
+    // (v1.11) Ocupación física: alguien descansando encima (estadía en el punto) o dormido cerca. A
+    // diferencia de slotInUse, no cuenta a quien sólo va hacia él (esa visita se corta al mover la cama).
+    const physicallyOn = (slot, views) => views.some((o) => o.pet && (
+      (o.behavior && o.behavior.visit && o.behavior.visit.phase === 'stay' && o.behavior.visit.slot === slot)
+      || (o.pet.sleeping && Math.hypot(o.agent.x - slot.x, o.agent.y - slot.y) < CONFIG.visit.spotTaken)));
 
     // Un microevento ({ kind, x, y }) se nota: algunas de las que están libres y cerca reaccionan.
     // Libre = disponible, quieta, sin encuentro, sin visita y sin animación (no corta nada en curso).
@@ -1041,7 +1108,7 @@
       return n;
     }
 
-    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, route, setMats, slotInUse, wonder, encounters, stats };
+    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, encounters, stats };
   }
 
   window.PetBehavior = { CONFIG, PERSONALITIES, createBrain, idleName };

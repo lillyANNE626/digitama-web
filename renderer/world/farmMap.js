@@ -78,6 +78,20 @@
 
     spawn: { x: 520, y: 340, zone: 'pradera' },
 
+    // (v1.11) Materiales del suelo: sólo las regiones de tierra (arena clara del fondo). Todo lo demás
+    // transitable es pasto (el predeterminado). Verificadas sobre assets/backgrounds/farm.png. Las
+    // camas tienen prioridad sobre el material (ver FarmScreen.landOn). Sin análisis de píxeles.
+    materials: {
+      dirt: [
+        [[70, 330], [110, 320], [150, 326], [190, 338], [206, 356], [196, 378], [160, 392], [116, 400], [78, 392], [58, 372], [56, 350]],
+        [[470, 250], [520, 232], [580, 228], [610, 240], [650, 262], [676, 300], [690, 340], [676, 372], [640, 384], [590, 394], [540, 384], [496, 360], [470, 330], [462, 290]],
+        [[214, 334], [250, 326], [290, 338], [296, 358], [266, 368], [226, 364], [210, 350]],
+        [[300, 198], [340, 190], [372, 200], [360, 212], [318, 218], [296, 210]],
+        [[330, 366], [352, 362], [366, 372], [344, 380], [326, 378]],
+        [[424, 168], [444, 166], [452, 176], [438, 184], [420, 180]]
+      ]
+    },
+
     // Puntos de interés (v1.6): lugares que las mascotas visitan solas (world/petBehavior.js).
     // Coordenadas transitables verificadas sobre el arte (test:world). activity: qué hacen al
     // llegar · stayMs: cuánto se quedan · face: hacia dónde miran (si la especie puede).

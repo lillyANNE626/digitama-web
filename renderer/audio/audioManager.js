@@ -37,7 +37,8 @@
     waterSplash: { src: 'audio/sfx/water_splash.ogg', gain: 0.55 },
     ballBounce: { src: 'audio/sfx/ball_bounce.ogg', gain: 0.6 },
     foliageRustle: { src: 'audio/sfx/foliage_rustle.ogg', gain: 0.4 },
-    matSettle: { src: 'audio/sfx/mat_settle.ogg', gain: 0.45 } // (v1.8) acomodarse en la manta
+    matSettle: { src: 'audio/sfx/mat_settle.ogg', gain: 0.45 }, // (v1.8) acomodarse en la manta
+    groundLand: { src: 'audio/sfx/ground_land.ogg', gain: 0.35 } // (v1.11) aterrizaje suave sobre tierra
   };
   const COOLDOWN_MS = 400;
   // Sonidos autónomos (lo que la mascota hace sola): más bajos que una acción del jugador y espaciados.
