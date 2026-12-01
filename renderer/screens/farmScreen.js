@@ -21,6 +21,12 @@
   const LIFT_PX = 11;   // px del mapa (×VIEW_SCALE en pantalla); dentro de 8–14
   const LIFT_RATE = 9;  // 1/s: la transición dura ~120 ms
   const LAND_MS = 300;  // duración del rebote de aterrizaje
+  // Especies que vuelan (FRAME_MAP.flies, ej. Seraphimon y MagnaAngemon): al desplazarse se elevan
+  // FLY_PX px del mapa y se mecen ±FLY_BOB_PX con un período de FLY_BOB_MS; al parar, bajan. Sólo visual.
+  const FLY_PX = 9;
+  const FLY_BOB_PX = 2;
+  const FLY_BOB_MS = 1400;
+  const FLY_RATE = 5;   // 1/s: sube o baja en ~0,4 s
   const BED_RETURN_MS = 220; // (v1.11) una cama que no puede quedar en el destino vuelve en esta transición
   const MOVING_FPS = 30;     // render mientras algo se mueve o anima (en reposo, los 8fps del motor)
   const EFFECTS_FPS = 15;    // sólo efectos (6-12 fps cada uno): alcanza sin forzar 30
@@ -245,6 +251,10 @@
         const target = this.drag && this.drag.moved && this.drag.view === v ? 1 : 0;
         const cur = v.lift || 0;
         v.lift = Math.abs(target - cur) < 0.01 ? target : cur + (target - cur) * Math.min(1, dt * LIFT_RATE);
+        // Vuelo: arriba mientras se desplaza (despierta y sin que la arrastren; el arrastre ya la eleva).
+        const flyTarget = this.flies(v) && v.walking && !v.held && !v.pet.sleeping && !v.pet.dead ? 1 : 0;
+        const fly = v.fly || 0;
+        v.fly = Math.abs(flyTarget - fly) < 0.01 ? flyTarget : fly + (flyTarget - fly) * Math.min(1, dt * FLY_RATE);
       }
     },
 
@@ -366,6 +376,8 @@
 
     // walkFacing en FRAME_MAP: hacia dónde mira el walk ('left'/'right'); sin él es de frente.
     facing(v) { return v.frames && v.frames.walkFacing; },
+    // flies en FRAME_MAP: se desplaza volando (ver FLY_PX).
+    flies(v) { return !!(v.frames && v.frames.flies); },
 
     // ---- Botones de la granja ----
 
@@ -826,7 +838,9 @@
       const bob = active && !this.facing(v) && !window.PetCore.isEgg(s) ? Math.sin(((now - v.bobStart) / 1000) * Math.PI) * 3 : 0;
       const feet = this.toScreen(v.agent.x, v.agent.y);
       const w = rect.w * v.scale, h = rect.h * v.scale;
-      const lift = Math.round((v.lift || 0) * LIFT_PX * VIEW_SCALE);
+      // Altura sobre el suelo: la del arrastre o la del vuelo, la mayor (las dos usan la sombra de abajo).
+      const fly = v.fly ? v.fly * (FLY_PX + Math.sin(((now - v.bobStart) / FLY_BOB_MS) * 2 * Math.PI) * FLY_BOB_PX) : 0;
+      const lift = Math.round(Math.max((v.lift || 0) * LIFT_PX, fly) * VIEW_SCALE);
       const land = v.landAt != null && now - v.landAt < LAND_MS ? Math.sin(((now - v.landAt) / LAND_MS) * Math.PI) * 3 : 0;
       return { rect, feet, w, h, lift, x: Math.round(feet.x - w / 2), y: Math.round(feet.y - h + bob - lift + land), flip: !!v.flip };
     },
@@ -883,7 +897,7 @@
       // Sólo informa la posición: el volumen del agua lo ajusta el audio por su cuenta.
       if (window.audioManager) window.audioManager.setListener(this.camX + width / VIEW_SCALE / 2, this.camY + height / VIEW_SCALE / 2);
       const pressing = this.mats.some((m) => now - m.pressAt < 600); // (v1.8) la manta cediendo
-      this.fps = views.some((v) => v.walking || v.acting || v.celebrating) || camMoving ? MOVING_FPS
+      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving ? MOVING_FPS
         : this.effects.list.length || this.events.list.length || pressing ? EFFECTS_FPS : null;
       // Capas (v1.6): el mundo se tiñe con la luz del momento; las señales para el jugador (marca de
       // la elegida, popó, íconos, avisos) y las luces (ventanas, luciérnagas) van sin teñir.
