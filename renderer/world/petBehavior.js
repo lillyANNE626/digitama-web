@@ -89,14 +89,16 @@
     // un instante si estaba quieta, sin ir hacia él), el resto = la ignora. Pesos por rasgo: juguetona → pelota y
     // muñeco (energía); curiosa → observar (canasta, molinillo, peluche); tranquila → peluche y canasta (descanso);
     // sociable → pelota (juego compartido) y peluche. El temperamento (energía, felicidad, hambre) ajusta sólo "use".
-    drop: { reach: 90, cooldownMs: 12000, max: 2, useReach: 200, reactDelayMs: [250, 900], watchMs: [1400, 2400],
+    // (v1.15, ajuste tras feedback) Más fácil de gatillar: alcance 150 (antes 90), cooldown 6 s (antes 12), hasta 3 respuestas por
+    // soltada (antes 2), y más usos/reacciones en la tabla (casi todo se responde; "ignorar" queda para algunas).
+    drop: { reach: 150, cooldownMs: 6000, max: 3, useReach: 220, reactDelayMs: [250, 900], watchMs: [1400, 2400],
       stopChance: 0.6, boredChance: 0.25,
       interest: {
-        ball:    { curioso: [0.25, 0.35], sociable: [0.45, 0.3], tranquilo: [0.05, 0.15], jugueton: [0.7, 0.2] },
-        plush:   { curioso: [0.2, 0.4], sociable: [0.35, 0.35], tranquilo: [0.45, 0.3], jugueton: [0.1, 0.2] },
-        pinwheel:{ curioso: [0.3, 0.45], sociable: [0.1, 0.3], tranquilo: [0.25, 0.35], jugueton: [0.25, 0.3] },
-        dummy:   { curioso: [0.25, 0.35], sociable: [0.15, 0.3], tranquilo: [0.03, 0.1], jugueton: [0.6, 0.25] },
-        basket:  { curioso: [0.35, 0.4], sociable: [0.2, 0.3], tranquilo: [0.3, 0.35], jugueton: [0.1, 0.15] }
+        ball:    { curioso: [0.3, 0.45], sociable: [0.5, 0.35], tranquilo: [0.15, 0.35], jugueton: [0.75, 0.2] },
+        plush:   { curioso: [0.25, 0.45], sociable: [0.4, 0.4], tranquilo: [0.5, 0.35], jugueton: [0.2, 0.3] },
+        pinwheel:{ curioso: [0.35, 0.5], sociable: [0.15, 0.4], tranquilo: [0.3, 0.4], jugueton: [0.3, 0.4] },
+        dummy:   { curioso: [0.3, 0.4], sociable: [0.2, 0.35], tranquilo: [0.1, 0.25], jugueton: [0.65, 0.25] },
+        basket:  { curioso: [0.4, 0.45], sociable: [0.3, 0.35], tranquilo: [0.35, 0.4], jugueton: [0.2, 0.3] }
       } },
 
     // (v1.11) Camas personales: al elegir una cama para descansar, la propia es la primera opción con
