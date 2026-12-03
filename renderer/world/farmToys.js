@@ -5,7 +5,8 @@
 //   plush     peluche (toy_plush.png: 0 reposo, 1 compresión, 2 empujón)
 //   pinwheel  molinillo (toy_pinwheel.png: 0 brisa, 1 viento, 2 contacto)
 //   dummy     muñeco de entrenamiento (toy_training_dummy.png: 0 reposo, 1 impacto leve, 2 fuerte, 3 balanceo)
-//   basket    canasta, decorativa y quieta (toy_basket.png, fila 1 "parcial", columna 0)
+//   basket    canasta (toy_basket.png: fila 0 vacía, 1 con una cosa adentro, 2 llena). Se agarra y se mueve como los
+//             otros; los juguetes que tiene al lado la llenan (ver basketState). Una mascota puede ir a mirar adentro.
 // Hojas en assets/sprites/world/ (ver su README y el manifiesto de Little-Treasures-rev2): celdas de 48 (64 el
 // muñeco), anclaje en la base, cuatro columnas en orden temporal. Los impactos entran desde la izquierda:
 // espejadas, la reacción va hacia el otro lado (el muñeco se inclina lejos de quien pega).
@@ -25,7 +26,7 @@
     plush: { src: 'sprites/world/toy_plush.png', cell: 48, anchor: [24, 40], foot: 11, gap: 44, rows: { rest: { row: 0, fps: 1, still: true }, squeeze: { row: 1, fps: 8 }, nudge: { row: 2, fps: 8 } } },
     pinwheel: { src: 'sprites/world/toy_pinwheel.png', cell: 48, anchor: [24, 40], foot: 6, gap: 44, rows: { breeze: { row: 0, fps: 4, loop: true }, wind: { row: 1, fps: 9, loop: true }, contact: { row: 2, fps: 8 } } },
     dummy: { src: 'sprites/world/toy_training_dummy.png', cell: 64, anchor: [32, 56], foot: 14, gap: 56, rows: { rest: { row: 0, fps: 1, still: true }, light: { row: 1, fps: 10 }, heavy: { row: 2, fps: 9 }, sway: { row: 3, fps: 8 } } },
-    basket: { src: 'sprites/world/toy_basket.png', cell: 48, anchor: [24, 40], foot: 14, gap: 44, rows: { rest: { row: 1, fps: 1, still: true } }, decor: true }
+    basket: { src: 'sprites/world/toy_basket.png', cell: 48, anchor: [24, 40], foot: 14, gap: 44, rows: { empty: { row: 0, fps: 1, still: true }, partial: { row: 1, fps: 1, still: true }, full: { row: 2, fps: 1, still: true } } }
   };
   const ORDER = ['ball', 'plush', 'pinwheel', 'dummy', 'basket'];
   // Dónde aparecen por primera vez (px del mapa): lugares de la pradera y el patio verificados con la navegación
@@ -36,6 +37,11 @@
   const PLACE = { margin: 4, matGap: 42, flowerGap: 30, spotGap: 30, linkGap: 34, spawnGap: 36, tries: 400 };
   // Pelota: al rodar, el recorrido no pasa a menos de matGap de una cama, toyGap (+ su tamaño) de otro juguete ni
   // spotGap de un punto de los lugares; al detenerse (restOk), las distancias rest*.
+  // Canasta: lo que está a menos de radius (desde su base) cuenta como adentro. 1 → "parcial", 2 o más → "llena".
+  // Tiene que superar la separación mínima entre juguetes (gap 44 en toyFits): si no, nada puede quedar "adentro".
+  const BASKET = { radius: 60 };
+  // Rebote al soltar un juguete (como el de las mascotas, en farmScreen): ms y píxeles del mapa.
+  const LAND = { ms: 300, px: 3 };
   const BALL = { speed: 45, bounceMs: 450, beside: 14, matGap: 20, toyGap: 16, spotGap: 18, restMat: 30, restToy: 12, restLink: 26, restSpawn: 20 };
 
   // ---- Imágenes ----
@@ -45,7 +51,8 @@
     if (loading) return loading;
     const url = (src) => (base ? new URL(`../assets/${src}`, base).href : `../assets/${src}`);
     loading = Promise.all(ORDER.map((k) => loadImage(url(KINDS[k].src)).then((img) => { images[k] = img; })
-      .catch((e) => console.warn(`[farmToys] no se pudo cargar ${KINDS[k].src}: no se dibuja`, e))));
+      .catch((e) => console.warn(`[farmToys] no se pudo cargar ${KINDS[k].src}: no se dibuja`, e))))
+      .then(measureGrabs);
     return loading;
   }
 
@@ -68,7 +75,6 @@
     if (near((map.links || []).flatMap((l) => l.path.map(([x, y]) => ({ x, y }))), p, PLACE.linkGap)) return false;
     if (map.spawn && Math.hypot(map.spawn.x - p.x, map.spawn.y - p.y) < PLACE.spawnGap) return false;
     for (const o of ctx.toys || []) if (Math.hypot(o.x - p.x, o.y - p.y) < Math.max(K.gap, KINDS[o.kind].gap)) return false;
-    if (K.decor) return true;
     // Al menos un punto de uso transitable, con el paso libre hasta el juguete, y al que se llega caminando.
     return useSpots(kind, p).some((s) => nav.walkable(s.x, s.y, 'pradera') && nav.segmentClear(s.x, s.y, p.x, p.y, ['pradera'])
       && !near(spots, s, 18) && (!ctx.reachable || ctx.reachable({ x: s.x, y: s.y, zone: 'pradera' })));
@@ -173,6 +179,7 @@
   // Avanza lo que se mueve (la pelota). Devuelve eventos de ahora: [{ toy, type: 'stopped' }].
   function update(toys, now) {
     const events = [];
+    for (const t of toys || []) if (t.kind === 'basket') t.fill = basketFill(toys, t);
     for (const t of toys || []) {
       if (t.roll) {
         const r = t.roll, k = Math.max(0, Math.min(1, (now - r.start) / r.dur));
@@ -198,6 +205,7 @@
     const K = KINDS[t.kind];
     let a = t.anim;
     if (!a && t.kind === 'pinwheel') a = { name: gust ? 'wind' : 'breeze', start: 0 };
+    if (!a && t.kind === 'basket') a = { name: basketState(t), start: 0 };
     if (!a) return { row: K.rows.rest ? K.rows.rest.row : 0, col: 0, flip: false };
     const R = K.rows[a.name];
     if (!R) return { row: 0, col: 0, flip: false };
@@ -208,11 +216,43 @@
 
   // ---- Arrastre ----
   // Área para agarrar cada uno: todo el dibujo (celda alrededor del anclaje) recortada a lo que ocupa.
-  const GRAB = { ball: [10, 10, 14, 6], plush: [16, 16, 28, 4], pinwheel: [12, 12, 34, 4], dummy: [18, 18, 44, 6], basket: [18, 18, 22, 4] };
+  // Respaldo si no se puede medir la hoja (sin canvas, p. ej. pruebas en Node): [izq, der, arriba, abajo] desde el anclaje.
+  const GRAB_FALLBACK = { ball: [10, 10, 14, 6], plush: [16, 16, 28, 4], pinwheel: [12, 12, 34, 4], dummy: [18, 18, 44, 6], basket: [18, 18, 22, 4] };
+  const GRAB = Object.assign({}, GRAB_FALLBACK);
+  // Caja de agarre = lo que realmente dibuja la hoja: la unión de los píxeles opacos de todas sus celdas, medida
+  // desde el anclaje (así el área de agarre coincide con el dibujo y no con números a ojo). Se hace una vez, al cargar.
+  function measureGrab(kind) {
+    const img = images[kind], K = KINDS[kind];
+    if (!img || typeof document === 'undefined') return null;
+    const W = img.width, H = img.height, c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (!g) return null;
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, W, H).data;
+    let l = 0, r = 0, u = 0, d = 0, any = false;
+    for (let cy = 0; cy + K.cell <= H; cy += K.cell) for (let cx = 0; cx + K.cell <= W; cx += K.cell) {
+      let x0 = K.cell, x1 = -1, y0 = K.cell, y1 = -1;
+      for (let y = 0; y < K.cell; y++) for (let x = 0; x < K.cell; x++) {
+        if (px[((cy + y) * W + cx + x) * 4 + 3] === 0) continue;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      if (x1 < 0) continue;
+      any = true;
+      l = Math.max(l, K.anchor[0] - x0); r = Math.max(r, x1 + 1 - K.anchor[0]);
+      u = Math.max(u, K.anchor[1] - y0); d = Math.max(d, y1 + 1 - K.anchor[1]);
+    }
+    return any ? [l, r, u, d] : null;
+  }
+  function measureGrabs() {
+    for (const k of ORDER) { const m = measureGrab(k); if (m) GRAB[k] = m; }
+  }
+  // Canasta: 0 = vacía, 1 = parcial, 2 = llena. Cuenta los otros juguetes que están a su alcance.
+  const basketFill = (toys, b) => (toys || []).filter((o) => o !== b && o.kind !== 'basket' && Math.hypot(o.x - b.x, o.y - b.y) <= BASKET.radius).length;
+  const basketState = (t) => (t.fill >= 2 ? 'full' : t.fill === 1 ? 'partial' : 'empty');
   function toyAt(toys, x, y) {
     let best = null, bd = Infinity;
     for (const t of toys || []) {
-      if (KINDS[t.kind].decor) continue; // la canasta no se mueve
       const [l, r, u, d] = GRAB[t.kind], tx = t.dx != null ? t.dx : t.x, ty = t.dy != null ? t.dy : t.y;
       if (x < tx - l || x > tx + r || y < ty - u || y > ty + d) continue;
       const dist = Math.hypot(x - tx, y - (ty - u / 2));
@@ -235,7 +275,9 @@
       if (!img) continue;
       const K = KINDS[t.kind], s = view.scale, tx = t.dx != null ? t.dx : t.x, ty = t.dy != null ? t.dy : t.y;
       const lift = t.moving ? 6 : 0; // levantado mientras se arrastra
-      const x = (tx - K.anchor[0] - view.camX) * s, y = (ty - K.anchor[1] - lift - view.camY) * s, w = K.cell * s;
+      // Al soltarlo, rebota un instante (mismo tiempo y altura que las mascotas al aterrizar).
+      const land = t.landAt != null && now - t.landAt < LAND.ms ? Math.sin(((now - t.landAt) / LAND.ms) * Math.PI) * LAND.px : 0;
+      const x = (tx - K.anchor[0] - view.camX) * s, y = (ty - K.anchor[1] - lift - view.camY + land) * s, w = K.cell * s;
       if (x > view.width || y > view.height || x + w < 0 || y + w < 0) continue;
       const fr = frameOf(t, now, gust ? gust(t.x, t.y, now) : false);
       out.push({ y: ty, toy: t, draw: (ctx) => {
@@ -252,5 +294,5 @@
     return out;
   }
 
-  window.FarmToys = { KINDS, ORDER, HOME, BALL, PLACE, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, update, busy, frameOf, toyAt, dropPoint, items };
+  window.FarmToys = { KINDS, ORDER, HOME, BALL, BASKET, LAND, PLACE, GRAB, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, update, busy, frameOf, toyAt, dropPoint, items, basketFill, basketState };
 })();

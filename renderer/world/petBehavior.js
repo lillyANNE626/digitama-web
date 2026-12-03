@@ -81,8 +81,24 @@
         reach: { 'Baby I': 22, 'Baby II': 24, Rookie: 28, Champion: 32, Ultimate: 34, Mega: 38 }, heavyStages: ['Champion', 'Ultimate', 'Mega'],
         tryMs: 30000, tryChanceAfterWatch: { curioso: 0.5, sociable: 0.7, tranquilo: 0.3, jugueton: 0.8 } },
       plush: { nudge: { jugueton: true } },
-      pinwheel: { touch: { curioso: 0.5, sociable: 0.25, tranquilo: 0.1, jugueton: 0.5 } }
+      pinwheel: { touch: { curioso: 0.5, sociable: 0.25, tranquilo: 0.1, jugueton: 0.5 } },
+      basket: { stir: { curioso: 0.5, sociable: 0.4, tranquilo: 0.2, jugueton: 0.6 } }
     },
+    // (v1.15) Juguete soltado cerca de una mascota libre (ver toyDropped). interest[juguete][rasgo] = [use, react]:
+    // use = lo usa (va a su lugar y ejecuta su actividad real), react = reacción pasiva (mira, expresión, se detiene
+    // un instante si estaba quieta, sin ir hacia él), el resto = la ignora. Pesos por rasgo: juguetona → pelota y
+    // muñeco (energía); curiosa → observar (canasta, molinillo, peluche); tranquila → peluche y canasta (descanso);
+    // sociable → pelota (juego compartido) y peluche. El temperamento (energía, felicidad, hambre) ajusta sólo "use".
+    drop: { reach: 90, cooldownMs: 12000, max: 2, useReach: 200, reactDelayMs: [250, 900], watchMs: [1400, 2400],
+      stopChance: 0.6, boredChance: 0.25,
+      interest: {
+        ball:    { curioso: [0.25, 0.35], sociable: [0.45, 0.3], tranquilo: [0.05, 0.15], jugueton: [0.7, 0.2] },
+        plush:   { curioso: [0.2, 0.4], sociable: [0.35, 0.35], tranquilo: [0.45, 0.3], jugueton: [0.1, 0.2] },
+        pinwheel:{ curioso: [0.3, 0.45], sociable: [0.1, 0.3], tranquilo: [0.25, 0.35], jugueton: [0.25, 0.3] },
+        dummy:   { curioso: [0.25, 0.35], sociable: [0.15, 0.3], tranquilo: [0.03, 0.1], jugueton: [0.6, 0.25] },
+        basket:  { curioso: [0.35, 0.4], sociable: [0.2, 0.3], tranquilo: [0.3, 0.35], jugueton: [0.1, 0.15] }
+      } },
+
     // (v1.11) Camas personales: al elegir una cama para descansar, la propia es la primera opción con
     // esta probabilidad (si está libre); si no, el orden de siempre (la más cercana).
     // Convivencia (ver planInspect): cuánto tarda en volver a mirar la cama de la que se ocupó, y cuánto
@@ -126,7 +142,8 @@
         training: { alegre: 3, curiosa: 1, tranquila: 0.5 },
         trainingWatch: { alegre: 0.5, curiosa: 2, tranquila: 2 },
         plush: { alegre: 1, curiosa: 0.5, tranquila: 2.5 },
-        pinwheel: { alegre: 0.5, curiosa: 2, tranquila: 2 }
+        pinwheel: { alegre: 0.5, curiosa: 2, tranquila: 2 },
+        basket: { alegre: 1, curiosa: 2, tranquila: 1 }     // (v1.15)
       },
       finaleBias: { jugueton: 'alegre', sociable: 'alegre', curioso: 'curiosa', tranquilo: 'tranquila' }
     },
@@ -158,8 +175,11 @@
     company: { icon: 'dots', anim: null, look: false },   // (v1.13) quedarse junto a otra (compañía silenciosa)
     training: { icon: 'question', anim: null, look: false }, // (v1.14) muñeco de entrenamiento
     plush: { icon: 'love', anim: null, look: false },     // (v1.14) peluche
-    pinwheel: { icon: 'question', anim: null, look: false } // (v1.14) molinillo
+    pinwheel: { icon: 'question', anim: null, look: false }, // (v1.14) molinillo
+    basket: { icon: 'question', anim: null, look: false }   // (v1.15) mirar adentro de la canasta
   };
+  // (v1.15) Ícono de interés por juguete (sin interés: "...").
+  const DROP_ICON = { ball: 'note', plush: 'love', pinwheel: 'question', dummy: 'note', basket: 'question' };
 
   // Rasgos (ids en GameState.PERSONALITIES). weights: probabilidad relativa de cada modo al decidir.
   // express: [qué hace, ícono, peso]; 'look' es mirar a los dos lados, el resto animaciones de
@@ -180,7 +200,7 @@
       range: 1.2, linkChance: 0.35, restFactor: 1, socialCooldown: 1,
       express: [['look', 'question', 3], ['celebrate', 'question', 1]],
       kinds: { greet: 3, play: 1, company: 1, walk: 2.5, ball: 1 }, greet: 0.5,
-      places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6, pelota: 0.9, peluche: 0.9, molinillo: 1.5, muneco: 0.7 }, far: true, company: false, wonder: 1.4
+      places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6, pelota: 0.9, peluche: 0.9, molinillo: 1.5, muneco: 0.7, canasta: 1.2 }, far: true, company: false, wonder: 1.4
     },
     sociable: {
       label: 'Sociable', hint: 'busca a las demás más seguido',
@@ -188,7 +208,7 @@
       range: 1, linkChance: 0.2, restFactor: 1, socialCooldown: 0.6,
       express: [['pet', 'love', 2], ['celebrate', 'love', 1]],
       kinds: { greet: 3, play: 2, company: 2, walk: 2, ball: 2 }, greet: 0.85,
-      places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9, pelota: 1.2, peluche: 1.3, molinillo: 0.8, muneco: 0.8 }, far: false, company: true, wonder: 1
+      places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9, pelota: 1.2, peluche: 1.3, molinillo: 0.8, muneco: 0.8, canasta: 1 }, far: false, company: true, wonder: 1
     },
     tranquilo: {
       label: 'Tranquilo', hint: 'descansa más y camina menos',
@@ -196,7 +216,7 @@
       range: 0.85, linkChance: 0.1, restFactor: 1.15, socialCooldown: 1,
       express: [['pet', 'love', 1], ['look', 'dots', 1]],
       kinds: { greet: 2, play: 0.5, company: 3, walk: 0.6, ball: 0.4 }, greet: 0.35,
-      places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8, pelota: 0.5, peluche: 1.6, molinillo: 1.3, muneco: 0.5 }, far: false, company: false, wonder: 0.6
+      places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8, pelota: 0.5, peluche: 1.6, molinillo: 1.3, muneco: 0.5, canasta: 1.3 }, far: false, company: false, wonder: 0.6
     },
     jugueton: {
       label: 'Juguetón', hint: 'se entusiasma y juega más seguido',
@@ -204,7 +224,7 @@
       range: 1, linkChance: 0.2, restFactor: 0.8, socialCooldown: 0.8,
       express: [['play', 'note', 2], ['celebrate', 'note', 2]],
       kinds: { greet: 1.5, play: 3, company: 0.5, walk: 2, ball: 3 }, greet: 0.6,
-      places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5, pelota: 2.2, peluche: 0.6, molinillo: 0.7, muneco: 1.6 }, far: false, company: false, wonder: 1.1
+      places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5, pelota: 2.2, peluche: 0.6, molinillo: 0.7, muneco: 1.6, canasta: 0.6 }, far: false, company: false, wonder: 1.1
     }
   };
   const KIND_ICON = { greet: 'love', play: 'note', company: 'love', walk: 'question', ball: 'note' };
@@ -242,7 +262,8 @@
       company: { started: 0, arrived: 0, early: 0, afterReject: 0, sleeping: 0 },
       follows: { started: 0, together: 0, ended: {} },
       contagion: { triggered: 0, approaches: 0 },
-      toys: { kicks: 0, ballWatch: 0, games: 0, gameKicks: 0, sessions: 0, attacks: 0, light: 0, heavy: 0, soft: 0, watchers: 0, tries: 0, plush: 0, pinwheel: 0, pinwheelTouch: 0 } // (v1.14)
+      toys: { kicks: 0, ballWatch: 0, games: 0, gameKicks: 0, sessions: 0, attacks: 0, light: 0, heavy: 0, soft: 0, watchers: 0, tries: 0, plush: 0, pinwheel: 0, pinwheelTouch: 0, // (v1.14)
+        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0 } // (v1.15)
     });
     const greetAt = new Map(); // "p1|p2" → último saludo (o intento) al cruzarse
     let nextGreetCheck = 0;
@@ -837,7 +858,7 @@
       st.visit.script = scriptFor(v, poi, now, { variant, manual, until: st.visit.until, slot });
       if (st.visit.script) stats.activities[st.visit.script.kind] = (stats.activities[st.visit.script.kind] || 0) + 1;
       // (v1.13) Descubrir algo (el pasto, las flores, el agua) puede despertar la curiosidad de otra cercana.
-      const curious = { pinwheel: () => toyOf('pinwheel'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
+      const curious = { pinwheel: () => toyOf('pinwheel'), basket: () => toyOf('basket'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
       const at = curious[poi.activity] && curious[poi.activity]();
       if (at && !manual) contagion(v, at, allViews, now);
     }
@@ -992,6 +1013,7 @@
       if (poi.activity === 'training') return trainingScript(v, now, sc);   // (v1.14)
       if (poi.activity === 'plush') return plushScript(v, now, sc);
       if (poi.activity === 'pinwheel') return pinwheelScript(v, now, sc);
+      if (poi.activity === 'basket') return basketScript(v, now, sc);      // (v1.15)
       if (poi.activity === 'flowers') {
         // (v1.8) Llega al lado de la mata mirándola (anticipación), la investiga (el pasto de la mata
         // se mueve con un roce suave) y después la "huele" contenta: pet, o celebrate si la especie
@@ -1812,6 +1834,7 @@
       ball: toyPoi('ball', { id: 'pelota', name: 'Pelota', activity: 'ball', stayMs: [12000, 20000], single: true }),
       plush: toyPoi('plush', { id: 'peluche', name: 'Peluche', activity: 'plush', stayMs: [9000, 16000] }),
       pinwheel: toyPoi('pinwheel', { id: 'molinillo', name: 'Molinillo', activity: 'pinwheel', stayMs: [7000, 12000] }),
+      basket: toyPoi('basket', { id: 'canasta', name: 'Canasta', activity: 'basket', stayMs: [7000, 12000] }), // (v1.15)
       dummy: toyPoi('dummy', { id: 'muneco', name: 'Muñeco de entrenamiento', activity: 'training', stayMs: [10000, 16000], single: true })
     };
     // La pelota está en un juego de a dos (encuentro 'ball').
@@ -1937,7 +1960,75 @@
       return n;
     }
 
-    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, encounters, stats,
+    // (v1.15) Un juguete que se suelta cerca de una mascota libre (CONFIG.drop) tiene tres resultados:
+    //  · use: va a su lugar con el sistema de visitas (planVisit con el lugar del juguete, camino, puntos ocupados,
+    //    cancelación si lo agarran o deja de estar) y ejecuta su actividad real; no duplica nada aquí.
+    //  · react: reacción pasiva: mira hacia él con su ícono, sin ir hacia él (sólo se detiene si estaba quieta).
+    //  · ignore: sigue con lo suyo; a veces un "..." y se da vuelta.
+    // Si quiere usarlo pero no hay camino ni lugar libre, reacciona. Cooldown por mascota (también para las que
+    // ignora) y tope de respuestas visibles (use + react) por evento. Devuelve cuántas hubo de cada una.
+    const DROP_POI = { ball: 'pelota', plush: 'peluche', pinwheel: 'molinillo', dummy: 'muneco', basket: 'canasta' };
+    function toyDropped(t, views, now) {
+      const D = CONFIG.drop, dist = (v) => Math.hypot(v.agent.x - t.x, v.agent.y - t.y);
+      const out = { use: 0, react: 0, ignore: 0 };
+      if (!t || !TOYS()) return out;
+      stats.toys.drops++;
+      const near = views.filter((v) => {
+        const st = state(v, now);
+        return available(v) && !v.acting && !st.encounter && !st.invitedBy && !st.visit && !st.follow && dist(v) <= D.reach
+          && now >= (st.toyReadyAt || 0);
+      }).sort((p, q) => dist(p) - dist(q));
+      let shown = 0;
+      for (const v of near) {
+        const st = state(v, now);
+        st.toyReadyAt = now + D.cooldownMs;
+        const tm = temper(v, now), row = (D.interest[t.kind] || {})[v.pet.personality] || [0, 0];
+        const useP = row[0] * (t.kind === 'ball' ? tm.kinds.ball : tm.kinds.play);
+        const r = rnd();
+        if (shown < D.max && r < useP) {
+          const plan = planVisit(v, views, now, DROP_POI[t.kind], D.useReach);
+          if (plan) {
+            settle(v, now); // cambia su destino: lo que hacía (paseo, descanso) se corta
+            startVisit(v, plan, now);
+            stats.toys.dropUse++; out.use++; shown++;
+            continue;
+          }
+        }
+        if (shown < D.max && r < useP + row[1]) {
+          faceToward(v, t.x);
+          const delay = span(D.reactDelayMs);
+          if (!v.walking && rnd() < D.stopChance) { settle(v, now, span(D.watchMs) + delay); st.mode = 'express'; st.lookAt = null; }
+          react(v, DROP_ICON[t.kind] || 'question', now, delay);
+          stats.toys.dropReact++; out.react++; shown++;
+          continue;
+        }
+        out.ignore++; stats.toys.dropIgnore++;
+        if (rnd() < D.boredChance) {
+          faceToward(v, t.x);
+          if (facingOf(v)) v.flip = !v.flip; // se da vuelta, como quien no le interesa
+          react(v, 'dots', now, span(D.reactDelayMs));
+        }
+      }
+      return out;
+    }
+
+    // (v1.15) Canasta: se acerca, mira adentro (ícono de curiosidad) y, si hay algo, lo revuelve con el sonido de
+    // hojas (a veces). El resto de las veces sólo mira. Sin animación propia: 'pet' si la especie la tiene.
+    function basketScript(v, now, sc) {
+      const b = toyOf('basket'), A = CONFIG.activity.anticipateMs;
+      if (!b || !TOYS()) return null;
+      faceToward(v, b.x);
+      if (b.fill > 0 && rnd() < (CONFIG.toys.basket.stir[v.pet.personality] ?? 0.4)) {
+        sc.steps.push({ at: now + A + 500, run: (t) => { faceToward(v, b.x); act(v, 'pet', 1, t); cue(sc, 'foliageRustle', t + 200, b.x, b.y); stats.toys.basketStirs++; } });
+      }
+      sc.steps.push({ at: now + A + 2400, run: (t) => finale(v, sc, t) });
+      sc.steps.sort((x, y) => x.at - y.at);
+      sc.kind = 'basket';
+      stats.toys.basket++;
+      return sc;
+    }
+
+    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats,
       temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
       setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS }; // (v1.14)
   }

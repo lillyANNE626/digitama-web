@@ -358,8 +358,20 @@
         this.clearToyDrag(t);
         this.saveToy(t);
         this.brain.setToys(this.toys);
-        sfx(t.kind === 'ball' ? 'ballBounce' : t.kind === 'plush' ? 'matSettle' : 'groundLand');
+        this.landToy(t, now);                                   // (v1.15) mismo aterrizaje que las mascotas
+        this.brain.toyDropped(t, [...this.views.values()], now); // (v1.15) cerca, una mascota lo usa, reacciona o lo ignora
       } else t.back = { fromX: t.dx, fromY: t.dy, start: now };
+    },
+    // (v1.15) Aterrizaje de un juguete, igual que el de una mascota (landOn): sobre tierra, polvo y un thud; sobre
+    // pasto, hojas y roce. La pelota y el peluche conservan su sonido. Rebota un instante (FarmToys.LAND, en items()).
+    landToy(t, now) {
+      t.landAt = now;
+      const dirt = this.surfaceAt(t.x, t.y) === 'dirt';
+      if (this.effects) {
+        if (dirt) this.effects.spawn('ground.dustPuff', t.x, t.y, { at: now });
+        else this.effects.spawn('foliage.grassMovement', t.x + 6, t.y + 6, { at: now });
+      }
+      sfx(t.kind === 'ball' ? 'ballBounce' : t.kind === 'plush' ? 'matSettle' : dirt ? 'groundLand' : 'foliageRustle');
     },
     releaseToyDrag() { if (this.toyDrag) { this.clearToyDrag(this.toyDrag.toy); this.toyDrag = null; } },
     clearToyDrag(t) { t.moving = false; delete t.dx; delete t.dy; delete t.back; },
