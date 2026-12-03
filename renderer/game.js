@@ -104,6 +104,9 @@
 
   setInterval(() => GS.saveFarm(), 60000);
   window.addEventListener('beforeunload', () => GS.saveFarm());
+  // En el celular beforeunload muchas veces no llega (cambiar de app, cerrar la pestaña): guardar al ocultarse.
+  window.addEventListener('pagehide', () => GS.saveFarm());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) GS.saveFarm(); });
 
   bindSettingsPanel();
   bindSavePanel();

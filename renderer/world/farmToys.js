@@ -32,7 +32,7 @@
   // Dónde aparecen por primera vez (px del mapa): lugares de la pradera y el patio verificados con la navegación
   // real (tools/sim/toys-check.js). Si alguno no es válido (por una cama o un cambio del mapa), se busca otro
   // cerca y, si no, en las áreas de abajo.
-  const HOME = { ball: { x: 360, y: 304 }, plush: { x: 468, y: 356 }, pinwheel: { x: 300, y: 258 }, dummy: { x: 442, y: 304 }, basket: { x: 624, y: 368 } };
+  const HOME = { ball: { x: 336, y: 352 }, plush: { x: 468, y: 356 }, pinwheel: { x: 300, y: 258 }, dummy: { x: 442, y: 304 }, basket: { x: 624, y: 368 } };
   const AREAS = [[300, 250, 180, 120], [440, 280, 160, 100], [86, 330, 150, 64]];
   const PLACE = { margin: 4, matGap: 42, flowerGap: 30, spotGap: 30, linkGap: 34, spawnGap: 36, tries: 400 };
   // Pelota: al rodar, el recorrido no pasa a menos de matGap de una cama, toyGap (+ su tamaño) de otro juguete ni
@@ -116,14 +116,17 @@
       // El objeto vivo manda sobre lo guardado: una pelota rodando, un juguete que se arrastra o vuelve, o uno ya
       // colocado en un lugar válido, se conserva tal cual (nunca se reemplaza por otro: no se duplica ni "vuelve").
       const old = (prev || []).find((t) => t.kind === kind);
-      if (old && (old.roll || old.moving || old.back || toyFits(kind, { x: old.x, y: old.y }, fctx))) {
+      // La pelota que rodó vale donde pudo quedar quieta (restOk, más permisivo que toyFits): si no, en la próxima
+      // sincronización "volvía" sola a su lugar de inicio.
+      const fits = (p, self) => toyFits(kind, p, fctx) || (kind === 'ball' && restOk(self || { kind }, p, fctx));
+      if (old && (old.roll || old.moving || old.back || fits({ x: old.x, y: old.y }, old))) {
         toys.push(old);
         const at = old.roll ? old.roll.to : { x: old.x, y: old.y };
         out[kind] = { x: Math.round(at.x), y: Math.round(at.y) };
         if (!saved || saved.x !== out[kind].x || saved.y !== out[kind].y) changed = true;
         continue;
       }
-      let p = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && toyFits(kind, { x: saved.x, y: saved.y }, fctx) ? { x: saved.x, y: saved.y } : null;
+      let p = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && fits({ x: saved.x, y: saved.y }) ? { x: saved.x, y: saved.y } : null;
       if (!p) { p = place(kind, fctx); changed = true; }
       if (!p) continue; // sin lugar (no debería pasar en el mapa actual): ese juguete no está
       toys.push(make(kind, p.x, p.y));
@@ -250,11 +253,12 @@
   // Canasta: 0 = vacía, 1 = parcial, 2 = llena. Cuenta los otros juguetes que están a su alcance.
   const basketFill = (toys, b) => (toys || []).filter((o) => o !== b && o.kind !== 'basket' && Math.hypot(o.x - b.x, o.y - b.y) <= BASKET.radius).length;
   const basketState = (t) => (t.fill >= 2 ? 'full' : t.fill === 1 ? 'partial' : 'empty');
-  function toyAt(toys, x, y) {
+  // pad: margen extra en píxeles del mapa alrededor del dibujo (con el dedo, ver farmScreen.toyAtPoint).
+  function toyAt(toys, x, y, pad = 0) {
     let best = null, bd = Infinity;
     for (const t of toys || []) {
       const [l, r, u, d] = GRAB[t.kind], tx = t.dx != null ? t.dx : t.x, ty = t.dy != null ? t.dy : t.y;
-      if (x < tx - l || x > tx + r || y < ty - u || y > ty + d) continue;
+      if (x < tx - l - pad || x > tx + r + pad || y < ty - u - pad || y > ty + d + pad) continue;
       const dist = Math.hypot(x - tx, y - (ty - u / 2));
       if (dist < bd) { bd = dist; best = t; }
     }

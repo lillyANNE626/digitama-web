@@ -16,6 +16,8 @@
   const VIEW_SCALE = 2;      // mapa a ×2: píxeles parejos y la mascota en proporción al mundo
   const SPRITE_HEIGHT = 128; // sheets viejos (DS, walkA/walkB): alto objetivo del walk en pantalla
   const DRAG_THRESHOLD = 4;
+  const BALL_DEPTH = 4; // la pelota, delante de quien está pegado a ella (ver render)
+  const TOUCH_PAD = 8; // margen extra (px del mapa) para agarrar un juguete con el dedo
   // (v1.11) Levantar una mascota: elevación sólo visual (la posición lógica no cambia), sombra en el
   // suelo y un rebote corto al aterrizar.
   const LIFT_PX = 11;   // px del mapa (×VIEW_SCALE en pantalla); dentro de 8–14
@@ -339,7 +341,7 @@
       this.farm.props[t.kind] = { x: Math.round(t.x), y: Math.round(t.y) };
       if (this.GS) this.GS.saveFarm(this.farm);
     },
-    toyAtPoint(x, y) { const p = this.mapPoint(x, y); return window.FarmToys ? window.FarmToys.toyAt(this.toys, p.x, p.y) : null; },
+    toyAtPoint(x, y, pad = 0) { const p = this.mapPoint(x, y); return window.FarmToys ? window.FarmToys.toyAt(this.toys, p.x, p.y, pad) : null; },
     // Arrastre como el de las camas: la posición real sólo cambia al soltarlo en un lugar válido (o el válido más
     // cercano); si no, vuelve. Al empezar a moverlo, lo que lo estaba usando se corta (brain.toyGrabbed).
     startToyDrag(t, x, y) {
@@ -846,7 +848,7 @@
         return;
       }
       // (v1.14) Después de las mascotas, los juguetes (salvo la canasta, que es decoración).
-      const toy = e.button === 0 ? this.toyAtPoint(x, y) : null;
+      const toy = e.button === 0 ? this.toyAtPoint(x, y, e.pointerType === 'touch' ? TOUCH_PAD : 0) : null; // con el dedo, más margen
       if (toy && this.startToyDrag(toy, x, y)) return;
       // (v1.11) Prioridad: mascota (arriba), después cama desocupada, después cámara.
       const m = e.button === 0 ? this.bedAtPoint(x, y) : null;
@@ -856,9 +858,22 @@
       }
     },
 
+    // Cursor: "grab" sobre lo que se puede agarrar (mascota, juguete, cama libre), "grabbing" mientras se arrastra.
+    // Sólo con mouse; en pantallas táctiles no hay hover.
+    updateCursor(e, x, y) {
+      const c = document.getElementById('game-canvas');
+      if (!c) return;
+      let cur = '';
+      if (this.drag || this.toyDrag || this.bedDrag) cur = 'grabbing';
+      else if (this.pan) cur = this.pan.moved ? 'move' : '';
+      else if (e && e.pointerType === 'mouse' && e.target === c && this.cam
+        && (this.petAt(x, y) || this.toyAtPoint(x, y) || this.bedAtPoint(x, y))) cur = 'grab';
+      if (c.style.cursor !== cur) c.style.cursor = cur;
+    },
     onPointerMove(e, { toCanvasXY }) {
       if (this.pan || this.drag) this.touch(); // pasar el mouse por encima no cuenta
       const { x, y } = toCanvasXY(e);
+      this.updateCursor(e, x, y);
       if (this.pan) {
         if (!this.pan.moved && Math.hypot(x - this.pan.x, y - this.pan.y) > DRAG_THRESHOLD) {
           this.pan.moved = true;
@@ -908,6 +923,8 @@
     },
 
     onPointerUp() {
+      const c = document.getElementById('game-canvas');
+      if (c) c.style.cursor = ''; // el próximo movimiento del mouse lo recalcula
       if (this.pan) { this.pan = null; return; }
       if (this.toyDrag) { this.endToyDrag(performance.now()); return; } // (v1.14)
       if (this.bedDrag) { this.endBedDrag(performance.now()); return; }
@@ -1081,7 +1098,12 @@
       for (const it of fxItems) if (it.e.layer !== 'ground') items.push({ y: it.e.y, fx: it });
       for (const it of P.flowerItems(window.FARM_MAP.flowers || [], now, view, (x, y, t) => this.events.gustAt(x, y, t))) items.push({ y: it.y, prop: it });
       // (v1.14) Juguetes: por su base, delante o detrás de las mascotas; el molinillo gira más rápido con el viento.
-      if (window.FarmToys) for (const it of window.FarmToys.items(this.toys, now, view, (x, y, t) => this.events.gustAt(x, y, t))) items.push({ y: it.y, prop: it });
+      // La pelota se dibuja un poco "adelante": quien la patea se para justo detrás (y + 1) y un sprite grande la
+      // tapaba. Un juguete que se está arrastrando, encima de todo (que no se pierda detrás de una mascota).
+      if (window.FarmToys) for (const it of window.FarmToys.items(this.toys, now, view, (x, y, t) => this.events.gustAt(x, y, t))) {
+        const t = it.toy, y = t && t.moving ? Infinity : it.y + (t && t.kind === 'ball' ? BALL_DEPTH : 0);
+        items.push({ y, prop: it });
+      }
       items.sort((p, q) => p.y - q.y || (p.v ? 0 : 1) - (q.v ? 0 : 1)); // estable: mascotas en su orden
       for (const it of items) {
         if (it.prop) { it.prop.draw(sctx); continue; }

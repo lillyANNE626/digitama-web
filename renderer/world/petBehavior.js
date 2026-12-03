@@ -75,7 +75,7 @@
     // qué distancia del muñeco se para según su etapa y qué etapas pegan fuerte. Todo sólo visual.
     toys: {
       ball: { kicks: { curioso: [1, 2], sociable: [1, 2], tranquilo: [1, 1], jugueton: [2, 3] }, watchOnly: { curioso: 0.2, sociable: 0.1, tranquilo: 0.55, jugueton: 0 },
-        push: { curioso: true }, roll: [56, 44, 32], pushRoll: [24, 18], behind: 14, gameTurns: [2, 4], gameRoll: [52, 44, 36], gameWaitMs: 20000 },
+        push: { curioso: true }, roll: [56, 44, 32], pushRoll: [24, 18], behind: 14, gameTurns: [2, 4], gameRoll: [52, 44, 36, 30, 24], gameWaitMs: 20000 },
       training: { attacks: { curioso: [1, 2], sociable: [2, 3], tranquilo: [1, 2], jugueton: [3, 4] }, tryChance: { curioso: 0.5, sociable: 0.8, tranquilo: 0.35, jugueton: 1 },
         hitFrac: 0.55, hitFracBy: {}, gapMs: 1700, observeMs: 700,
         reach: { 'Baby I': 22, 'Baby II': 24, Rookie: 28, Champion: 32, Ultimate: 34, Mega: 38 }, heavyStages: ['Champion', 'Ultimate', 'Mega'],
@@ -1288,9 +1288,10 @@
       const ball = toyOf('ball'), C = CONFIG.toys.ball;
       if (!ball || ball.roll || ball.moving || ball.back) return null;
       const others = toys.filter((t) => t !== ball);
-      for (const dir of [1, -1]) {
+      // Además del tiro recto, uno apenas inclinado (dy): en un rincón suele quedar sólo una línea así.
+      for (const dir of [1, -1]) for (const dy of [0, -4, 4]) {
         for (const L of C.gameRoll) {
-          const far = { x: Math.round(ball.x + dir * L), y: Math.round(ball.y) }, home = { x: ball.x, y: ball.y };
+          const far = { x: Math.round(ball.x + dir * L), y: Math.round(ball.y + dy) }, home = { x: ball.x, y: ball.y };
           const pA = { x: ball.x - dir * C.behind, y: ball.y + 1, zone: 'pradera' }, pB = { x: far.x + dir * C.behind, y: far.y + 1, zone: 'pradera' };
           if (!nav.walkable(pA.x, pA.y, 'pradera') || !nav.walkable(pB.x, pB.y, 'pradera')) continue;
           if (!TOYS().rollClear(ball, far, toyCtx())) continue;

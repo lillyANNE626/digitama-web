@@ -130,6 +130,9 @@
     canvas.addEventListener('pointerdown', (e) => { markInteraction(); current && current.onPointerDown && current.onPointerDown(e, { toCanvasXY }); });
     window.addEventListener('pointermove', (e) => { if (!running) return; markInteraction(); current && current.onPointerMove && current.onPointerMove(e, { toCanvasXY }); });
     window.addEventListener('pointerup', (e) => { if (!running) return; markInteraction(); current && current.onPointerUp && current.onPointerUp(e, { toCanvasXY }); });
+    // El sistema puede cortar un gesto táctil (notificación, gesto del navegador): se suelta como un pointerup,
+    // así nada queda agarrado.
+    window.addEventListener('pointercancel', (e) => { if (!running) return; current && current.onPointerUp && current.onPointerUp(e, { toCanvasXY }); });
     window.addEventListener('keydown', (e) => {
       if (e.target.closest && e.target.closest('input, select, textarea')) return; // no robar teclas a formularios
       current && current.onKeyDown && current.onKeyDown(e);
