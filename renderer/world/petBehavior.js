@@ -97,7 +97,7 @@
         ball:    { curioso: [0.3, 0.45], sociable: [0.5, 0.35], tranquilo: [0.15, 0.35], jugueton: [0.75, 0.2] },
         plush:   { curioso: [0.25, 0.45], sociable: [0.4, 0.4], tranquilo: [0.5, 0.35], jugueton: [0.2, 0.3] },
         pinwheel:{ curioso: [0.35, 0.5], sociable: [0.15, 0.4], tranquilo: [0.3, 0.4], jugueton: [0.3, 0.4] },
-        dummy:   { curioso: [0.3, 0.4], sociable: [0.2, 0.35], tranquilo: [0.1, 0.25], jugueton: [0.65, 0.25] },
+        dummy:   { curioso: [0.4, 0.45], sociable: [0.5, 0.35], tranquilo: [0.25, 0.35], jugueton: [0.72, 0.2] },
         basket:  { curioso: [0.4, 0.45], sociable: [0.3, 0.35], tranquilo: [0.35, 0.4], jugueton: [0.2, 0.3] }
       } },
 
