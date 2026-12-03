@@ -4,7 +4,7 @@
 // SDK, API, pagos ni recompensas: son enlaces comunes que se abren en el navegador.
 window.APP_CONFIG = {
   name: 'DigitaMagochi',
-  version: '1.14.0',
+  version: '1.15.0',
   music: true,       // música de fondo (CC0, va también en la web); false: el juego no pide las pistas
   developer: 'Kumoware', // firma del desarrollador (Acerca de y, en la web, el pie bajo el marco)
   // (v1.9) Dirección pública del sitio web, con / al final: build:web arma con ella las etiquetas
