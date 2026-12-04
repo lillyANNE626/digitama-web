@@ -75,7 +75,7 @@
     // qué distancia del muñeco se para según su etapa y qué etapas pegan fuerte. Todo sólo visual.
     toys: {
       ball: { kicks: { curioso: [1, 2], sociable: [1, 2], tranquilo: [1, 1], jugueton: [2, 3] }, watchOnly: { curioso: 0.2, sociable: 0.1, tranquilo: 0.55, jugueton: 0 },
-        push: { curioso: true }, roll: [56, 44, 32], pushRoll: [24, 18], behind: 14, gameTurns: [2, 4], gameRoll: [52, 44, 36, 30, 24], gameWaitMs: 20000 },
+        push: { curioso: true }, roll: [56, 44, 32], pushRoll: [24, 18], behind: 14, gameTurns: [2, 4], /* redondeado a impar: 3 o 5 (startGame) */ gameRoll: [52, 44, 36, 30, 24], gameWaitMs: 20000 },
       training: { attacks: { curioso: [1, 2], sociable: [2, 3], tranquilo: [1, 2], jugueton: [3, 4] }, tryChance: { curioso: 0.5, sociable: 0.8, tranquilo: 0.35, jugueton: 1 },
         hitFrac: 0.55, hitFracBy: {}, gapMs: 1700, observeMs: 700,
         reach: { 'Baby I': 22, 'Baby II': 24, Rookie: 28, Champion: 32, Ultimate: 34, Mega: 38 }, heavyStages: ['Champion', 'Ultimate', 'Mega'],
@@ -1282,8 +1282,10 @@
 
     // Aceptó: se encuentran como siempre (meet), o (walk) salen a pasear: A guía y B la acompaña.
     // (v1.14) Pasarse la pelota: A queda detrás de la pelota y B a un largo de tiro sobre la misma línea, del
-    // otro lado. A la patea hacia B; al detenerse frente a B, B la devuelve hacia A. Entre dos y cuatro pases, con
+    // otro lado. A la patea hacia B; al detenerse frente a B, B la devuelve hacia A. Tres o cinco pases, con
     // la misma pelota (nunca otra), un solo golpe a la vez y cada tiro validado antes. Termina solo.
+    // (v1.15) Siempre un número impar de pases: la pelota queda del lado de B, donde terminó el juego. Con uno par
+    // terminaba justo en el punto de partida, como si "volviera" sola a su lugar.
     function gamePlan(a, b) {
       const ball = toyOf('ball'), C = CONFIG.toys.ball;
       if (!ball || ball.roll || ball.moving || ball.back) return null;
@@ -1305,7 +1307,7 @@
     function startGame(enc, now, plan) {
       const { a, b } = enc;
       enc.phase = 'game';
-      enc.game = { plan, owner: `game:${a.pet.id}|${b.pet.id}`, stage: 'position', turns: Math.round(span(CONFIG.toys.ball.gameTurns)), kicks: 0, kicker: a, at: 0, deadline: now + CONFIG.toys.ball.gameWaitMs };
+      enc.game = { plan, owner: `game:${a.pet.id}|${b.pet.id}`, stage: 'position', turns: Math.round(span(CONFIG.toys.ball.gameTurns)) | 1, kicks: 0, kicker: a, at: 0, deadline: now + CONFIG.toys.ball.gameWaitMs };
       for (const [v, path] of [[a, plan.ra], [b, plan.rb]]) {
         const st = state(v, now);
         if (v === b) { st.invitedBy = null; st.encounter = enc; }
