@@ -523,12 +523,19 @@
     // vistas (sale uno, entra el Omnimon), queda elegido y la cámara lo sigue, y se avisa en dos
     // tiempos. Ningún paso de esta animación cambia el resultado.
     async afterJogress(r) {
-      const omni = r.omnimon;
+      const omni = r.omnimon || r.pet; // (v1.15) el despertar devuelve `pet`
       this.GS.setActivePet(omni.id, this.farm);
       await this.syncViews();
       this.updateAddBtn();
       this.setFollow(true);
       if (window.audioManager) window.audioManager.play('evolve');
+      if (r.recipe && r.recipe.key) {
+        const k = r.recipe.key, name = window.Notices.displayName(r.from);
+        this.flashNotice(omni.id, { icon: 'star', text: t(k + '.intro'), priority: 7, anim: 'celebrate' });
+        setTimeout(() => this.flashNotice(omni.id, { icon: 'star', text: t(k + '.done', { a: name }), priority: 7, anim: 'celebrate' }), 2800);
+        if (window.adminPanel) window.adminPanel.refresh();
+        return;
+      }
       const [keepSp, goneSp] = r.species;
       const a = window.Notices.displayName(keepSp), b = window.Notices.displayName(goneSp);
       this.flashNotice(omni.id, { icon: 'star', text: t('jogress.intro'), priority: 7, anim: 'celebrate' });

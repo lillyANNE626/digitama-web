@@ -15,9 +15,16 @@
 //     deja un único huevo).
 //
 // Para agregar otra combinación más adelante: una línea en RECIPES.
+//
+// Despertar (v1.15): la misma idea con una sola mascota. Sakuyamon con la amistad al máximo puede
+// pasar a Sakuyamon Modo Miko. Mismas condiciones (viva, Mega, sin bloqueo, vínculo máximo), misma
+// confirmación explícita y misma transición segura (valida, guarda, y si falla no cambia nada).
+// La mascota conserva todo (id, número, vínculo, stats); sólo cambia la especie, como una evolución.
+// Para agregar otro despertar: una línea en AWAKENINGS.
 (function () {
   // a y b en cualquier orden; `to` es la especie resultante (ya registrada en rules.js).
   const RECIPES = [{ a: "wargreymon", b: "metalgarurumon", to: "omnimon" }];
+  const AWAKENINGS = [{ from: "sakuyamon", to: "sakuyamon_miko", key: "miko" }];
 
   let busy = false; // evita dos ejecuciones superpuestas (doble clic, dos llamadas seguidas)
 
@@ -166,7 +173,68 @@
     }
   }
 
+  // ---- Despertar (una sola mascota) ----
+  function awakeningFor(species) {
+    return AWAKENINGS.find((r) => r.from === species) || null;
+  }
+
+  // Evalúa si la mascota `id` puede despertar ahora. Devuelve { ok, reason, pet, recipe }.
+  function canAwaken(farm, id) {
+    const pet = ((farm && farm.pets) || []).find((p) => p.id === id);
+    if (!pet) return fail("missing");
+    const recipe = awakeningFor(pet.species);
+    if (!recipe) return fail("species");
+    if (!readyToFuse(pet)) return fail("state");
+    if ((pet.bond || 0) < maxBond()) return fail("friendship");
+    return { ok: true, pet, recipe };
+  }
+
+  // Mascotas que se desbloquearon para despertar y todavía no se anunciaron (una vez por mascota).
+  function markAwakenUnlocked(farm) {
+    if (!farm) return [];
+    farm.jogressSeen = farm.jogressSeen || {};
+    const fresh = [];
+    for (const p of farm.pets || []) {
+      const check = canAwaken(farm, p.id);
+      const key = "awaken:" + p.id + ">" + (check.ok ? check.recipe.to : "");
+      if (!check.ok || farm.jogressSeen[key]) continue;
+      farm.jogressSeen[key] = true;
+      fresh.push({ pet: p, recipe: check.recipe });
+    }
+    return fresh;
+  }
+
+  // Ejecuta el despertar. Igual que perform(): opts.save(farm) debe devolver true si guardó; si
+  // devuelve false o lanza, la granja vuelve a como estaba. Devuelve { ok, reason, pet, recipe }.
+  function performAwaken(farm, id, opts) {
+    const no = (reason) => ({ ok: false, reason, awaken: true });
+    if (busy) return no("busy");
+    busy = true;
+    try {
+      const check = canAwaken(farm, id);
+      if (!check.ok) return no(check.reason);
+      const { pet, recipe } = check;
+      const next = Object.assign({}, pet, { sleeping: false, evoLocked: false });
+      core().setSpecies(next, recipe.to);
+      const before = farm.pets.slice();
+      const pets = before.map((p) => (p === pet ? next : p));
+      if (pets.length !== before.length || pets.includes(pet) || new Set(pets.map((p) => p.id)).size !== pets.length) return no("invalid");
+
+      const prev = farm.pets;
+      farm.pets = pets;
+      if (opts && typeof opts.save === "function") {
+        let saved = false;
+        try { saved = opts.save(farm) !== false; } catch { saved = false; }
+        if (!saved) { farm.pets = prev; return no("save"); }
+      }
+      return { ok: true, pet: next, recipe, from: pet.species };
+    } finally {
+      busy = false;
+    }
+  }
+
   window.Jogress = {
     RECIPES, maxBond, recipeFor, canJogress, partnersOf, eligiblePairs, pairKey, markUnlocked, perform,
+    AWAKENINGS, awakeningFor, canAwaken, markAwakenUnlocked, performAwaken,
   };
 })();

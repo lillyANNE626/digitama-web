@@ -187,6 +187,7 @@ html.web #web-footer{display:flex;position:absolute;left:180px;top:calc(380px + 
 .jog-tag{min-height:1em;font-size:10px;color:var(--ui-ok);}
 .jog-arrow{align-self:center;color:var(--ui-cyan);}
 .jog-counts{display:flex;justify-content:space-between;gap:8px;margin:0;font-size:11px;color:var(--ui-cyan);}
+.jog-counts[hidden],.jog-pick[hidden]{display:none;}
 .jog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px;}
 .jog-actions button{padding:7px 10px;border-radius:8px;font:11px var(--ui-mono);}
 .jog-actions .jog-cancel{background:#ffffff1f;}

@@ -18,6 +18,7 @@
 //   Línea de Guilmon (v1.10): Jyarimon → Gigimon → Guilmon → Growlmon → WarGrowlmon → Gallantmon
 //   Línea de Minervamon (v1.10): Conomon → Kokomon → Lopmon → Turuiemon → Monzaemon → Minervamon
 // Omnimon no tiene rama de entrada: sólo nace de la Jogress (ver renderer/core/jogress.js).
+// Sakuyamon Modo Miko tampoco: Sakuyamon despierta en ella con la amistad al máximo (v1.15, mismo archivo).
 // De Rookie en adelante todas usan los mismos umbrales de errores; con muchos errores un Rookie
 // pasa a Numemon.
 (function () {
@@ -99,7 +100,7 @@
     monzaemon: ultimate("minervamon"),
     minervamon: mega(),
 
-    // Sin rama que lleve a ellas: sólo se eligen desde el panel admin.
+    // Sin rama que lleve a ellas: Jogress / despertar (core/jogress.js) o el panel admin.
     sakuyamon_miko: mega(),
     omnimon: mega(),
     // Rookie con muchos errores (cualquier línea).

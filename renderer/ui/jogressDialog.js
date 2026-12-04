@@ -4,11 +4,14 @@
 //
 //   JogressDialog.open({ farm, pet, partners, onDone })
 //     onDone(resultado) se llama después de confirmar (ver Jogress.perform) con { ok, reason, … }.
+//   JogressDialog.open({ farm, pet, awaken: recipe, onDone })   (v1.15, despertar de una mascota)
+//     Mismo diálogo para Jogress.performAwaken: sin pareja ni contador; los textos salen de
+//     `<recipe.key>.*` en i18n (ej. miko.title).
 (function () {
   const t = (k, p) => window.I18n.t(k, p);
   const nameOf = (species) => window.Notices.displayName(species);
   let root = null;
-  let opened = null; // { farm, pet, partners, chosen, onDone }
+  let opened = null; // { farm, pet, partners, chosen, awaken, onDone }
 
   // Dibuja el primer frame del parado de una especie en un canvas (sin esperar a la granja).
   function drawSprite(canvas, species) {
@@ -53,11 +56,12 @@
   }
 
   function renderContent() {
-    const { farm, chosen, partners } = opened;
-    root.querySelector('#jog-title').textContent = t('jogress.title');
-    root.querySelector('.jog-body').textContent = t('jogress.body');
+    const { farm, chosen, partners, awaken } = opened;
+    const k = awaken ? awaken.key : 'jogress';
+    root.querySelector('#jog-title').textContent = t(k + '.title');
+    root.querySelector('.jog-body').textContent = t(k + '.body');
     root.querySelector('.jog-cancel').textContent = t('jogress.cancel');
-    root.querySelector('.jog-begin').textContent = t('jogress.begin');
+    root.querySelector('.jog-begin').textContent = t(k + '.begin');
 
     // Varias parejas posibles: se elige con cuál (no se consume a nadie más).
     const pick = root.querySelector('.jog-pick');
@@ -79,6 +83,8 @@
 
     renderVisual();
 
+    // El despertar no cambia cuántos hay en la granja: sin contador.
+    root.querySelector('.jog-counts').hidden = !!awaken;
     const before = farm.pets.length;
     root.querySelector('.jog-before').textContent = t('jogress.countBefore', { n: before });
     root.querySelector('.jog-after').textContent = t('jogress.countAfter', { n: before - 1 });
@@ -86,7 +92,7 @@
 
   // Los dos participantes, el resultado y su amistad máxima.
   function renderVisual() {
-    const { pet, chosen } = opened;
+    const { pet, chosen, awaken } = opened;
     const max = window.Jogress.maxBond();
     const visual = root.querySelector('.jog-visual');
     visual.innerHTML = '';
@@ -96,19 +102,23 @@
       s.tag.textContent = (p.bond || 0) >= max ? t('jogress.friendMax') : '';
       drawSprite(s.c, p.species);
     };
-    put(a, pet); put(b, chosen);
-    res.cap.textContent = nameOf('omnimon');
-    drawSprite(res.c, 'omnimon');
+    const to = awaken ? awaken.to : window.Jogress.recipeFor(pet.species, chosen.species).to;
+    res.cap.textContent = nameOf(to);
+    drawSprite(res.c, to);
     const arrow = (txt) => { const s = document.createElement('span'); s.className = 'jog-arrow'; s.textContent = txt; return s; };
+    put(a, pet);
+    if (awaken) { visual.append(a.f, arrow('→'), res.f); return; }
+    put(b, chosen);
     visual.append(a.f, arrow('+'), b.f, arrow('→'), res.f);
   }
 
   function confirm() {
     if (!opened) return;
-    const { farm, pet, chosen, onDone } = opened;
+    const { farm, pet, chosen, awaken, onDone } = opened;
     const begin = root.querySelector('.jog-begin');
     begin.disabled = true; // un solo clic ejecuta; el resto lo cubre el guard de Jogress.perform
-    const r = window.Jogress.perform(farm, pet.id, chosen.id, { save: (f) => window.GameState.saveFarm(f) });
+    const save = { save: (f) => window.GameState.saveFarm(f) };
+    const r = awaken ? window.Jogress.performAwaken(farm, pet.id, save) : window.Jogress.perform(farm, pet.id, chosen.id, save);
     close();
     if (onDone) onDone(r);
   }
@@ -117,10 +127,11 @@
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
   }
 
-  function open({ farm, pet, partners, onDone }) {
-    if (!partners || !partners.length) return false;
+  function open({ farm, pet, partners, awaken, onDone }) {
+    if (!awaken && (!partners || !partners.length)) return false;
     if (!root) build();
-    opened = { farm, pet, partners: partners.slice(), chosen: partners[0], onDone };
+    partners = awaken ? [] : partners.slice();
+    opened = { farm, pet, partners, chosen: partners[0] || null, awaken: awaken || null, onDone };
     root.querySelector('.jog-begin').disabled = false;
     renderContent();
     root.hidden = false;

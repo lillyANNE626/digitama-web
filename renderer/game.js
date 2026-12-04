@@ -82,6 +82,12 @@
         GS.saveFarm();
         window.farmScreen.flashNotice(fresh[0].a.id, { icon: 'star', text: window.I18n.t('jogress.unlocked'), priority: 7 });
       }
+      // (v1.15) Despertar (Sakuyamon → Modo Miko): mismo aviso único, por mascota.
+      const woke = window.Jogress.markAwakenUnlocked(farm);
+      if (woke.length) {
+        GS.saveFarm();
+        window.farmScreen.flashNotice(woke[0].pet.id, { icon: 'star', text: window.I18n.t(woke[0].recipe.key + '.unlocked'), priority: 7 });
+      }
     }
     engine.notify('onStateChange', byPet);
     if (window.adminPanel) window.adminPanel.refresh();

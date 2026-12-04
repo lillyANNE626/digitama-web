@@ -157,8 +157,27 @@
       });
       // (v1.10) Jogress: el botón sólo existe mientras haya una pareja lista (ver core/jogress.js).
       const partners = this.jogressPartners();
-      this.jogressKey = this.keyOf(partners);
+      const awaken = this.awakenRecipe();
+      this.jogressKey = this.jogressKeyNow(partners, awaken);
       if (partners.length) mk('star', t('jogress.button'), () => this.openJogress());
+      // (v1.15) Despertar (Sakuyamon → Modo Miko): igual, sólo con la amistad al máximo.
+      if (awaken) mk('star', t(awaken.key + '.button'), () => this.openAwaken());
+    },
+
+    // Receta de despertar disponible ahora para esta mascota (null si ninguna).
+    awakenRecipe() {
+      if (!window.Jogress || !this.farm || !this.state) return null;
+      const c = window.Jogress.canAwaken(this.farm, this.state.id);
+      return c.ok ? c.recipe : null;
+    },
+    jogressKeyNow(partners, awaken) {
+      return this.keyOf(partners || this.jogressPartners()) + '|' + ((awaken === undefined ? this.awakenRecipe() : awaken) || { to: '' }).to;
+    },
+
+    openAwaken() {
+      const awaken = this.awakenRecipe();
+      if (!awaken || !window.JogressDialog) return;
+      window.JogressDialog.open({ farm: this.farm, pet: this.state, awaken, onDone: (r) => this.afterJogress(r) });
     },
 
     // Parejas con las que esta mascota puede hacer Jogress ahora (vacío si ninguna).
@@ -177,7 +196,9 @@
     afterJogress(r) {
       if (!r || !r.ok) {
         const FAIL = { state: 'jogress.fail.state', friendship: 'jogress.fail.friendship', missing: 'jogress.fail.missing', save: 'jogress.fail.save', busy: 'jogress.fail.busy' };
-        this.toast(t(FAIL[r && r.reason] || 'jogress.fail.default'));
+        // (v1.15) El despertar usa el mismo aviso salvo "missing" y "state", que hablan de dos.
+        const solo = { state: 'miko.fail.state', missing: 'miko.fail.state' };
+        this.toast(t((r && r.awaken && solo[r.reason]) || FAIL[r && r.reason] || 'jogress.fail.default'));
         this.renderButtons();
         return;
       }
@@ -217,7 +238,7 @@
       if (!this.bars) return;
       const s = this.state;
       // Cambió la amistad, la especie o la granja: el botón de Jogress se reevalúa (v1.10).
-      if (this.shownDead !== s.dead || this.jogressKey !== this.keyOf(this.jogressPartners())) this.renderButtons();
+      if (this.shownDead !== s.dead || this.jogressKey !== this.jogressKeyNow()) this.renderButtons();
 
       BARS.forEach(({ key }) => {
         const v = Math.max(0, Math.min(100, s[key] ?? 0));

@@ -29,7 +29,9 @@
       points: { feed: 1, play: 2, pet: 1, clean: 1, medicine: 1 },
       callAnswered: 2,
       petCooldownMin: 1,        // acariciar seguido no suma más
-      levels: [0, 10, 25, 50, 90, 150, 230, 330] // puntos para cada nivel
+      // Puntos para cada nivel. v1.15: un 10 % menos que antes ([0, 10, 25, 50, 90, 150, 230, 330]),
+      // redondeado hacia abajo, para que subir de nivel (y llegar al máximo) sea un poco más fácil.
+      levels: [0, 9, 22, 45, 81, 135, 207, 297]
     },
     // Encuentro completo entre dos mascotas en la granja (v1.5): un poco de felicidad para
     // cada una, como mucho una vez cada `cooldownMin` minutos de su edad. No toca el vínculo.
