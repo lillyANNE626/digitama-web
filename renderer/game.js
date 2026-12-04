@@ -106,7 +106,10 @@
 
   // (v1.9) Fondo de la web con el color del momento del día (ver updateBackdrop, más abajo).
   updateBackdrop();
-  if (window.Platform.isWeb) setInterval(updateBackdrop, 5000);
+  if (window.Platform.isWeb) {
+    setInterval(updateBackdrop, 1000);
+    engine.onNotify((handler) => { if (handler === 'onStateChange') updateBackdrop(); });
+  }
 
   setInterval(() => GS.saveFarm(), 60000);
   window.addEventListener('beforeunload', () => GS.saveFarm());
@@ -140,10 +143,28 @@
   }
   // (v1.9) Fondo de la web: el brillo detrás del marco toma el color del momento del día (la luz
   // elegida o, en automática, la hora del mundo). Ver html.web[data-phase] en styles.css.
+  // (v1.15) El borde del marco también sigue el estado de la granja, en vivo: 'alert' si alguna
+  // mascota está enferma o tiene un llamado que ya pasó el tiempo (error de cuidado), 'warn' si
+  // tiene un llamado sin atender, y 'ok' (sin data-farm: el color del momento del día) si no.
+  // Se recalcula cada segundo, así baja de nivel o vuelve al original apenas se atiende.
+  function farmMood() {
+    let mood = 'ok';
+    for (const s of farm.pets) {
+      if (s.dead) continue;
+      const calls = Object.values(s.calls || {});
+      if (s.sick || calls.some((c) => c.missed)) return 'alert';
+      if (calls.length) mood = 'warn';
+    }
+    return mood;
+  }
   function updateBackdrop() {
     if (!window.Platform.isWeb) return;
+    const root = document.documentElement;
     const phase = world.lighting !== 'auto' ? world.lighting : WC.phaseAt(clock.hour());
-    if (document.documentElement.dataset.phase !== phase) document.documentElement.dataset.phase = phase;
+    if (root.dataset.phase !== phase) root.dataset.phase = phase;
+    const mood = farmMood();
+    if (mood === 'ok') { if ('farm' in root.dataset) delete root.dataset.farm; }
+    else if (root.dataset.farm !== mood) root.dataset.farm = mood;
   }
   function bindWorldTime(open) {
     clearInterval(worldTimeTimer);

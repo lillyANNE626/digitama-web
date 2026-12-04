@@ -139,7 +139,7 @@ html.web{-webkit-app-region:no-drag;background:#0b1220;overflow:hidden;}
    del mundo o la luz elegida). Todo estático: sólo el color cambia, con una transición lenta. */
 @property --glow{syntax:'<color>';inherits:true;initial-value:#8bd4d647;}
 @property --rim{syntax:'<color>';inherits:true;initial-value:#8bd4d680;}
-html.web{--glow:#8bd4d647;--rim:#8bd4d680;transition:--glow 6s ease,--rim 6s ease;
+html.web{--glow:#8bd4d647;--rim:#8bd4d680;transition:--glow 6s ease,--rim 1.5s ease;
   background:
     repeating-linear-gradient(0deg,#ffffff05 0 1px,transparent 1px 3px),
     radial-gradient(circle,#8bd4d614 1px,transparent 1.5px) 0 0/18px 18px,
@@ -149,6 +149,11 @@ html.web[data-phase=dawn]{--glow:#ff9e7a4d;--rim:#ffb38a85;}
 html.web[data-phase=day]{--glow:#8bd4d647;--rim:#8bd4d680;}
 html.web[data-phase=dusk]{--glow:#ff6b8a4d;--rim:#ff7d9a85;}
 html.web[data-phase=night]{--glow:#6a7bff52;--rim:#7d8cff85;}
+/* (v1.15) Estado de la granja (data-farm, lo pone game.js): pisa el color del borde mientras haya
+   llamados sin atender (ámbar) o una mascota enferma o con un error de cuidado (rojo). Sin alertas
+   no hay data-farm y el borde vuelve al color del momento del día. Va después de data-phase. */
+html.web[data-farm=warn]{--rim:#ffc24da8;}
+html.web[data-farm=alert]{--rim:#ff3d5cc8;}
 html.web #frame{filter:drop-shadow(0 12px 28px #000000b3) drop-shadow(0 0 22px var(--rim));}
 @media (prefers-reduced-motion:reduce){html.web{transition:none;}}
 /* El juego sube 15 px (la mitad de Platform.FOOTER) para dejar lugar al pie. */
