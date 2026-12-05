@@ -93,6 +93,10 @@
     // soltada (antes 2), y más usos/reacciones en la tabla (casi todo se responde; "ignorar" queda para algunas).
     drop: { reach: 150, cooldownMs: 6000, max: 3, useReach: 220, reactDelayMs: [250, 900], watchMs: [1400, 2400],
       stopChance: 0.6, boredChance: 0.25,
+      // (v1.15) La primera suelta después de un rato (freshMs sin soltar nada): la mascota libre más cercana lo
+      // usa con esta probabilidad como mínimo. Después, lo normal. Vale para los juguetes de freshKinds, cada uno
+      // con su propio reloj (soltar la pelota no gasta el refuerzo del muñeco).
+      freshMs: 60000, freshUse: 0.85, freshKinds: ['ball', 'plush', 'pinwheel', 'dummy', 'basket'],
       interest: {
         ball:    { curioso: [0.3, 0.45], sociable: [0.5, 0.35], tranquilo: [0.15, 0.35], jugueton: [0.75, 0.2] },
         plush:   { curioso: [0.25, 0.45], sociable: [0.4, 0.4], tranquilo: [0.5, 0.35], jugueton: [0.2, 0.3] },
@@ -1972,6 +1976,7 @@
     //  · ignore: sigue con lo suyo; a veces un "..." y se da vuelta.
     // Si quiere usarlo pero no hay camino ni lugar libre, reacciona. Cooldown por mascota (también para las que
     // ignora) y tope de respuestas visibles (use + react) por evento. Devuelve cuántas hubo de cada una.
+    const lastDropAt = {}; // por tipo de juguete
     const DROP_POI = { ball: 'pelota', plush: 'peluche', pinwheel: 'molinillo', dummy: 'muneco', basket: 'canasta' };
     function toyDropped(t, views, now) {
       const D = CONFIG.drop, dist = (v) => Math.hypot(v.agent.x - t.x, v.agent.y - t.y);
@@ -1984,11 +1989,16 @@
           && now >= (st.toyReadyAt || 0);
       }).sort((p, q) => dist(p) - dist(q));
       let shown = 0;
+      const boosts = D.freshKinds.includes(t.kind);
+      const last = lastDropAt[t.kind];
+      const fresh = boosts && (last == null || now - last >= D.freshMs);
+      if (boosts) lastDropAt[t.kind] = now;
       for (const v of near) {
         const st = state(v, now);
         st.toyReadyAt = now + D.cooldownMs;
         const tm = temper(v, now), row = (D.interest[t.kind] || {})[v.pet.personality] || [0, 0];
-        const useP = row[0] * (t.kind === 'ball' ? tm.kinds.ball : tm.kinds.play);
+        let useP = row[0] * (t.kind === 'ball' ? tm.kinds.ball : tm.kinds.play);
+        if (fresh && v === near[0]) useP = Math.max(useP, D.freshUse);
         const r = rnd();
         if (shown < D.max && r < useP) {
           const plan = planVisit(v, views, now, DROP_POI[t.kind], D.useReach);

@@ -241,7 +241,14 @@
 
   // (v1.11) Punto donde soltar una cama: si `p` no es válido, el más cercano válido a menos de `radius`
   // px (48 por defecto: una suelta bastante torcida igual cuenta). null si no hay ninguno.
+  // (v1.15) Permisivo: si no hay nada a `radius`, se busca más lejos (hasta WIDE, paso más grueso). Como gana el
+  // más cercano, una suelta que pisa otra cama o un juguete queda justo al lado.
   function bedDropPoint(mat, p, mats, ctx, radius = 48, step = 4) {
+    const r = nearestBedPoint(mat, p, mats, ctx, radius, step);
+    return r || (radius >= 48 ? nearestBedPoint(mat, p, mats, ctx, DROP_WIDE, 6) : null);
+  }
+  const DROP_WIDE = 120;
+  function nearestBedPoint(mat, p, mats, ctx, radius, step) {
     const cands = [];
     for (let dy = -radius; dy <= radius; dy += step) for (let dx = -radius; dx <= radius; dx += step) {
       const d = Math.hypot(dx, dy);

@@ -265,9 +265,12 @@
     return best;
   }
   // Destino válido para soltarlo: el punto o el válido más cercano a menos de `radius`.
+  // (v1.15) Permisivo: si no hay nada a `radius`, se busca hasta 120 px; gana el más cercano, así que si choca con
+  // otro juguete o una cama queda justo al lado en vez de volver.
   function dropPoint(toy, p, ctx, radius = 36) {
     const c = Object.assign({}, ctx, { toys: (ctx.toys || []).filter((o) => o !== toy) });
-    return toyFits(toy.kind, p, c) ? { x: Math.round(p.x), y: Math.round(p.y) } : fitNear(toy.kind, p, c, radius);
+    if (toyFits(toy.kind, p, c)) return { x: Math.round(p.x), y: Math.round(p.y) };
+    return fitNear(toy.kind, p, c, radius) || (radius >= 36 ? fitNear(toy.kind, p, c, 120, 6) : null);
   }
 
   // ---- Dibujo ----
