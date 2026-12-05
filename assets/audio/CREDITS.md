@@ -34,6 +34,9 @@ sin modificar, sólo renombrados. CC0 no exige atribución; se la damos igual.
 | `foliage_rustle.ogg` | Roce del pasto (pastizal, flores) y de las hojas (árbol) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` | CC0 1.0 |
 | `mat_settle.ogg` | Acomodarse en la manta de descanso (v1.8) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` | CC0 1.0 |
 | `ground_land.ogg` | Aterrizaje suave sobre tierra (v1.11) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` (`python -I tools/audio/make-sfx.py assets/audio/sfx ground_land.ogg`) | CC0 1.0 |
+| `discover.ogg` | Descubrir un juguete: la anomalía se reconstruye (v1.16) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` (`… discover.ogg`) | CC0 1.0 |
+| `toy_store.ogg` | Guardar un juguete en la canasta (v1.16) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` (`… toy_store.ogg`) | CC0 1.0 |
+| `toy_retrieve.ogg` | Sacar un juguete de la canasta (v1.16) | Proyecto DigitaMagochi | Generado con `tools/audio/make-sfx.py` (`… toy_retrieve.ogg`) | CC0 1.0 |
 
 Para regenerarlos: `python -I tools/audio/make-sfx.py assets/audio/sfx` (necesita numpy y ffmpeg;
 semilla fija, sale siempre igual).

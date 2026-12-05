@@ -12,6 +12,8 @@
 // hojas, pasto, polvo, pelota) viven en world/farmEffects.js y se dibujan acá con las mascotas.
 // v1.8: flores y mantas de descanso (world/farmProps.js; una manta por mascota, en lugares al azar
 // viables, durante la sesión) y microeventos (world/farmEvents.js: viento, mariposa, luciérnagas).
+// v1.16: descubrimientos (world/farmDiscovery.js): la anomalía en espera, su reconstrucción en un juguete y la
+// canasta como lugar donde se guardan (click: su panel; soltar un juguete encima: se guarda).
 (function () {
   const VIEW_SCALE = 2;      // mapa a ×2: píxeles parejos y la mascota en proporción al mundo
   const SPRITE_HEIGHT = 128; // sheets viejos (DS, walkA/walkB): alto objetivo del walk en pantalla
@@ -56,6 +58,13 @@
   const sfx = (name, opts) => window.audioManager && window.audioManager.play(name, opts); // audio/audioManager.js
   const t = (k, p) => window.I18n.t(k, p); // textos en el idioma actual (i18n.js)
   const SFX_VIEW_MARGIN = 24; // px del mapa: un sonido autónomo se oye si su efecto está en cuadro (o casi)
+  // (v1.16) Canasta: margen (px del mapa) alrededor de su dibujo en el que soltar un juguete lo guarda; y hasta
+  // dónde se busca lugar para sacar uno (primero cerca, después un poco más lejos).
+  const BASKET_DROP_PAD = 6;
+  const BASKET_PLACE = [[80, 4], [160, 8]];
+  // Nombres de los juguetes (i18n.js): en la canasta y en el aviso ("¡Guilmon descubrió un peluche!").
+  const TOY_NAME = { ball: 'farm.toy.ball', plush: 'farm.toy.plush', pinwheel: 'farm.toy.pinwheel', dummy: 'farm.toy.dummy' };
+  const TOY_A = { ball: 'farm.toyA.ball', plush: 'farm.toyA.plush', pinwheel: 'farm.toyA.pinwheel', dummy: 'farm.toyA.dummy' };
 
   const ICON_PX = 2; // íconos pixel de 9x9 a 2px por celda = 18px
   const NOTICE_FONT = '11px ui-monospace, Consolas, monospace';
@@ -102,6 +111,7 @@
       window.FarmProps.load(window.loadImage, window.location.href);   // (v1.8) flores y mantas, igual
       if (window.FarmToys) window.FarmToys.load(window.loadImage, window.location.href); // (v1.14) juguetes, igual
       this.mats = this.mats || []; // (v1.8) mantas de la sesión: sobreviven a salir y volver a la granja
+      this.digiFx = []; // (v1.16) efectos de materializar, guardar y sacar (world/farmDiscovery.js)
       this.brain = this.brain || window.PetBehavior.createBrain(this.nav, {
         fx: this.effects,
         onMove: (v) => this.saveAgent(v.pet, v.agent),
@@ -110,7 +120,8 @@
           sfx('social');
         },
         onSfx: (name, e) => this.activitySfx(name, e), // (v1.7.1) una vez por evento de actividad
-        onToy: (t) => this.saveToy(t) // (v1.14) la pelota terminó de rodar: su lugar se guarda
+        onToy: (t) => this.saveToy(t), // (v1.14) la pelota terminó de rodar: su lugar se guarda
+        onDiscover: (v, a, now) => this.discover(v, a, now) // (v1.16) empieza la reconstrucción de la anomalía
       });
       // (v1.8) Microeventos: las hojas del viento son efectos; cuando uno se nota, las mascotas libres
       // y cerca pueden reaccionar (brain.wonder).
@@ -151,6 +162,9 @@
       if (this.events) this.events.clear();       // (v1.8) ni microeventos
       for (const b of [this.followBtn, this.addBtn]) if (b) b.remove();
       this.followBtn = this.addBtn = null;
+      this.closeBasket(); // (v1.16)
+      this.digiFx = [];
+      for (const t of this.toys || []) { t.appear = null; if (t.landAt > performance.now()) t.landAt = null; } // nada queda a medio aparecer
     },
 
     // ---- Vistas (una por mascota) ----
@@ -177,6 +191,7 @@
       });
       this.syncMats();
       this.syncToys(); // (v1.14) después de las camas: los juguetes nuevos las esquivan
+      this.syncDiscovery(); // (v1.16) y la anomalía, a ambos
       await Promise.all(loads);
     },
 
@@ -323,10 +338,12 @@
     // ---- Juguetes (v1.14, world/farmToys.js) ----
     // Una instancia de cada uno, con su lugar guardado en farm.props. Los que faltan (partida anterior) o no son
     // válidos se colocan de nuevo y se guarda. El cerebro los usa como lugares (brain.setToys).
-    toyPoints() { return (this.toys || []).map((t) => ({ x: t.x, y: t.y })); },
-    toyContext() {
-      const spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
-      return { nav: this.nav, map: window.FARM_MAP, mats: this.mats, toys: this.toys, reachable: (p) => !!this.brain.route(from, p) };
+    // (v1.16) La anomalía en espera cuenta como un juguete más: nada se coloca ni se suelta encima.
+    anomaly() { return (this.farm && this.farm.discovery && this.farm.discovery.anomaly) || null; },
+    toyPoints() { const a = this.anomaly(); return (this.toys || []).map((t) => ({ x: t.x, y: t.y })).concat(a ? [{ x: a.x, y: a.y }] : []); },
+    toyContext(withAnomaly = true) {
+      const spawn = window.FARM_MAP.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] }, a = withAnomaly && this.anomaly();
+      return { nav: this.nav, map: window.FARM_MAP, mats: this.mats, toys: a ? this.toys.concat([{ kind: a.kind, x: a.x, y: a.y, anomaly: true }]) : this.toys, reachable: (p) => !!this.brain.route(from, p) };
     },
     syncToys() {
       const T = window.FarmToys;
@@ -335,17 +352,232 @@
       this.toys = r.toys;
       this.brain.setToys(this.toys);
       if (r.changed || JSON.stringify(this.farm.props || {}) !== JSON.stringify(r.props)) { this.farm.props = r.props; if (this.GS) this.GS.saveFarm(this.farm); }
+      this.updateBasket();
     },
     saveToy(t) {
       this.farm.props = this.farm.props || {};
-      this.farm.props[t.kind] = { x: Math.round(t.x), y: Math.round(t.y) };
+      this.farm.props[t.kind] = window.FarmToys.propOf(t.kind, t.x, t.y);
       if (this.GS) this.GS.saveFarm(this.farm);
+    },
+    // (v1.16) La canasta muestra lo que tiene guardado (vacía, uno, dos o más).
+    updateBasket() {
+      const b = window.FarmToys && window.FarmToys.byKind(this.toys, 'basket');
+      if (b && window.FarmDiscovery) b.stored = window.FarmDiscovery.counts(this.farm.props).stored;
+      if (this.basketPanel) this.renderBasket();
+    },
+
+    // ---- Descubrimientos (v1.16, world/farmDiscovery.js) ----
+    // Cada tick (y al entrar): programa la próxima anomalía, la hace aparecer cuando toca (un lugar al azar donde
+    // después cabe su juguete) y se la pasa al cerebro. Una anomalía guardada se revisa una vez por sesión: si su
+    // juguete ya no está sin descubrir se descarta; si ya no cabe ahí (el mapa o algo cambió), se reubica.
+    syncDiscovery() {
+      const D = window.FarmDiscovery, T = window.FarmToys;
+      if (!D || !T || !this.toys || !this.brain) return;
+      const farm = this.farm, d = D.ensure(farm), key = (a) => (a ? `${a.kind}@${a.x},${a.y}` : null);
+      let changed = false;
+      if (d.anomaly && this.checkedAnomaly !== key(d.anomaly)) {
+        const a = d.anomaly;
+        if (D.stateOf(farm.props, a.kind) !== 'undiscovered') { d.anomaly = null; changed = true; }
+        else if (!T.toyFits(a.kind, a, this.toyContext(false))) {
+          const p = D.placeAnomaly(a.kind, this.toyContext(false));
+          d.anomaly = p ? { kind: a.kind, x: p.x, y: p.y } : null;
+          if (!p) d.nextAt = d.simMs; // sin lugar ahora: se reintenta en el próximo tick
+          changed = true;
+        }
+        this.checkedAnomaly = key(d.anomaly);
+      }
+      const before = d.nextAt;
+      D.schedule(farm);
+      if (d.nextAt !== before) changed = true;
+      if (D.due(farm)) {
+        const kind = D.pickKind(farm.props), p = kind && D.placeAnomaly(kind, this.toyContext(false));
+        if (p) { // (sin lugar: queda vencida y se reintenta en el próximo tick)
+          d.anomaly = { kind, x: p.x, y: p.y };
+          d.nextAt = null;
+          this.checkedAnomaly = key(d.anomaly);
+          this.anomalyBorn = { key: key(d.anomaly), at: performance.now() };
+          changed = true;
+          if (this.engine) this.engine.requestRender();
+        }
+      }
+      const cur = this.brain.anomaly;
+      if ((cur && cur.id) !== key(d.anomaly)) this.brain.setAnomaly(d.anomaly ? Object.assign({ id: key(d.anomaly) }, d.anomaly) : null);
+      if (changed && this.GS) this.GS.saveFarm(farm);
+    },
+    // Una mascota terminó de investigar la anomalía (petBehavior → onDiscover): se confirma una sola vez. El
+    // juguete queda donde estaba la anomalía (o al lado; sin lugar, en la canasta), aparece con su efecto y se
+    // guarda ya, así recargar a mitad del efecto no pierde ni duplica nada. Devuelve cuánto dura (0: no hubo).
+    discover(v, a, now) {
+      const D = window.FarmDiscovery, T = window.FarmToys, cur = this.anomaly();
+      if (!D || !T || !cur || !a || cur.kind !== a.kind || cur.x !== a.x || cur.y !== a.y) return 0;
+      const ctx = this.toyContext(false);
+      const pos = T.toyFits(cur.kind, cur, ctx) ? { x: cur.x, y: cur.y } : T.fitNear(cur.kind, cur, ctx, 40);
+      const r = D.commit(this.farm, cur, pos);
+      if (!r) return 0;
+      const ms = D.MATERIALIZE.ms, at = r.placed ? { x: r.x, y: r.y } : { x: cur.x, y: cur.y };
+      this.brain.setAnomaly(null);
+      this.checkedAnomaly = null;
+      let toy = null;
+      if (r.placed) {
+        toy = T.make(r.kind, r.x, r.y);
+        toy.appear = { start: now, until: now + ms, reveal: now + ms * D.MATERIALIZE.reveal };
+        this.toys.push(toy);
+        this.brain.setToys(this.toys);
+      }
+      this.digiFx.push({ type: 'materialize', kind: r.kind, x: at.x, y: at.y, start: now, ms });
+      this.updateBasket();
+      if (this.GS) this.GS.saveFarm(this.farm);
+      sfx('discover');
+      // Cuando el juguete ya se ve: el aviso (sin cortar nada) y, cerca, otras pueden reaccionar (como al soltarlo).
+      const pet = v && v.pet, pets = this.farm.pets;
+      setTimeout(() => {
+        if (!this.active) return;
+        const name = pet ? window.Notices.label(pet, pets) : '';
+        this.flashNotice(pet ? pet.id : null, { icon: 'star', priority: 6, text: t(r.placed ? 'farm.discovered' : 'farm.discoveredStored', { name, toy: t(TOY_A[r.kind]) }) });
+        if (toy && this.toys.includes(toy)) this.brain.toyDropped(toy, [...this.views.values()], performance.now());
+      }, ms * D.MATERIALIZE.reveal);
+      if (this.engine) this.engine.requestRender();
+      return ms;
+    },
+
+    // ---- Canasta (v1.16) ----
+    // Guardar: el juguete deja de existir en la granja (sin objeto, sin lugar, sin destino para nadie): lo que lo
+    // usaba se corta antes (brain.toyGrabbed), la pelota que rodaba queda quieta. Su estado pasa a "stored".
+    storeToy(kind, now) {
+      const D = window.FarmDiscovery, T = window.FarmToys, t = T && T.byKind(this.toys, kind);
+      if (!D || !t || !T.DISCOVERABLE.includes(kind) || t.appear) return false;
+      if (this.toyDrag && this.toyDrag.toy === t) this.toyDrag = null;
+      this.brain.toyGrabbed(kind, [...this.views.values()], now); // (puede guardar el lugar de la pelota: antes de marcarla)
+      const from = { x: t.dx != null ? t.dx : t.x, y: t.dy != null ? t.dy : t.y };
+      this.toys = this.toys.filter((o) => o !== t);
+      this.brain.setToys(this.toys);
+      if (!D.markStored(this.farm.props, kind)) this.farm.props[kind] = { state: 'stored' };
+      const b = T.byKind(this.toys, 'basket');
+      this.digiFx.push({ type: 'store', kind, x: from.x, y: from.y, to: b ? { x: b.x, y: b.y } : null, start: now, ms: D.STORE.ms });
+      if (b) b.landAt = now + D.STORE.ms * 0.8; // la canasta rebota cuando le llega
+      this.updateBasket();
+      if (this.GS) this.GS.saveFarm(this.farm);
+      sfx('toyStore');
+      if (this.engine) this.engine.requestRender();
+      return true;
+    },
+    // Sacar: aparece en un lugar válido cerca de la canasta (las mismas reglas que colocar un juguete; si el
+    // primero no sirve, el válido más cercano). Sin lugar, queda guardado. { ok, why }.
+    placeToy(kind, now) {
+      const D = window.FarmDiscovery, T = window.FarmToys;
+      if (!D || !T || D.stateOf(this.farm.props, kind) !== 'stored') return { ok: false, why: 'state' };
+      const b = T.byKind(this.toys, 'basket'), origin = b ? { x: b.x, y: b.y + 4 } : T.HOME[kind], ctx = this.toyContext(true);
+      let p = null;
+      for (const [r, st] of BASKET_PLACE) if (!p) p = T.fitNear(kind, origin, ctx, r, st);
+      if (!p || !D.markPlaced(this.farm.props, kind, p.x, p.y)) return { ok: false, why: 'room' };
+      const ms = D.RETRIEVE.ms, toy = T.make(kind, p.x, p.y);
+      toy.appear = { start: now, until: now + ms, reveal: now + ms * D.RETRIEVE.reveal };
+      this.toys.push(toy);
+      this.brain.setToys(this.toys);
+      this.digiFx.push({ type: 'retrieve', kind, x: p.x, y: p.y, from: b ? { x: b.x, y: b.y } : null, start: now, ms });
+      this.updateBasket();
+      if (this.GS) this.GS.saveFarm(this.farm);
+      sfx('toyRetrieve');
+      setTimeout(() => { if (this.active && this.toys.includes(toy)) this.brain.toyDropped(toy, [...this.views.values()], performance.now()); }, ms);
+      if (this.engine) this.engine.requestRender();
+      return { ok: true, x: p.x, y: p.y };
+    },
+    storeAll(now) { return window.FarmToys.DISCOVERABLE.filter((k) => this.storeToy(k, now)).length; },
+    placeAll(now) {
+      const D = window.FarmDiscovery, kinds = window.FarmToys.DISCOVERABLE.filter((k) => D.stateOf(this.farm.props, k) === 'stored');
+      const r = kinds.map((k) => this.placeToy(k, now));
+      return { placed: r.filter((x) => x.ok).length, failed: r.filter((x) => !x.ok).length };
+    },
+    // ¿El punto (mapa) está sobre la canasta? (su dibujo y un margen)
+    overBasket(p) {
+      const T = window.FarmToys, b = T && T.byKind(this.toys, 'basket');
+      if (!b || !p || b.moving) return false;
+      const [l, r, u, d] = T.GRAB.basket, m = BASKET_DROP_PAD;
+      return p.x >= b.x - l - m && p.x <= b.x + r + m && p.y >= b.y - u - m && p.y <= b.y + d + m;
+    },
+
+    // Panel de la canasta: qué se descubrió, dónde está cada uno y qué se puede hacer. Liviano, sin pausar nada.
+    openBasket() {
+      if (this.basketPanel) return;
+      const el = document.createElement('div');
+      el.id = 'basket-panel';
+      el.className = 'no-drag';
+      el.setAttribute('role', 'dialog');
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      document.body.appendChild(el);
+      this.basketPanel = el;
+      this.basketMsg = '';
+      this.renderBasket();
+      sfx('select');
+    },
+    closeBasket() {
+      if (!this.basketPanel) return;
+      this.basketPanel.remove();
+      this.basketPanel = null;
+    },
+    renderBasket() {
+      const el = this.basketPanel, D = window.FarmDiscovery, T = window.FarmToys;
+      if (!el || !D || !T) return;
+      const props = this.farm.props, c = D.counts(props);
+      el.setAttribute('aria-label', t('farm.basket.title'));
+      el.innerHTML = '';
+      const mk = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || el).appendChild(e); return e; };
+      const head = mk('div', 'bk-head');
+      mk('span', 'bk-title', head, t('farm.basket.title'));
+      mk('span', 'bk-count', head, t('farm.basket.count', { n: c.found, total: c.total }));
+      const close = mk('button', 'bk-close', head, '×');
+      close.title = t('farm.basket.close');
+      close.setAttribute('aria-label', t('farm.basket.close'));
+      close.onclick = () => this.closeBasket();
+      const list = mk('ul', 'bk-list');
+      for (const kind of T.DISCOVERABLE) {
+        const st = D.stateOf(props, kind), known = st !== 'undiscovered';
+        const li = mk('li', 'bk-row' + (known ? '' : ' unknown'), list);
+        li.dataset.kind = kind;
+        const thumb = mk('span', 'bk-thumb', li);
+        if (known) thumb.appendChild(this.toyThumb(kind)); else thumb.innerHTML = window.Icons.svg('question', 14);
+        const info = mk('span', 'bk-info', li);
+        mk('b', null, info, known ? t(TOY_NAME[kind]) : t('farm.basket.unknown'));
+        mk('small', 'bk-state ' + st, info, t(st === 'placed' ? 'farm.basket.placed' : st === 'stored' ? 'farm.basket.stored' : 'farm.basket.undiscovered'));
+        const btn = mk('button', 'bk-act', li, st === 'placed' ? t('farm.basket.store') : st === 'stored' ? t('farm.basket.place') : '—');
+        btn.disabled = !known || (st === 'placed' && !!(T.byKind(this.toys, kind) || {}).appear);
+        btn.dataset.action = st === 'placed' ? 'store' : st === 'stored' ? 'place' : '';
+        btn.onclick = () => {
+          const now = performance.now();
+          if (st === 'placed') { this.basketMsg = ''; this.storeToy(kind, now); }
+          else if (st === 'stored') { const r = this.placeToy(kind, now); this.basketMsg = r.ok ? '' : t('farm.basket.noRoom'); }
+          this.renderBasket();
+        };
+      }
+      mk('div', 'bk-msg', null, this.basketMsg || '').setAttribute('role', 'status');
+      const all = mk('div', 'bk-all');
+      const sa = mk('button', null, all, t('farm.basket.storeAll'));
+      sa.dataset.action = 'storeAll';
+      sa.disabled = !c.placed;
+      sa.onclick = () => { this.basketMsg = ''; this.storeAll(performance.now()); this.renderBasket(); };
+      const pa = mk('button', null, all, t('farm.basket.placeAll'));
+      pa.dataset.action = 'placeAll';
+      pa.disabled = !c.stored;
+      pa.onclick = () => { const r = this.placeAll(performance.now()); this.basketMsg = r.failed ? t('farm.basket.noRoom') : ''; this.renderBasket(); };
+      mk('div', 'bk-hint', null, t(c.found ? 'farm.basket.hint' : 'farm.basket.hintEmpty'));
+    },
+    // Miniatura de un juguete: su primer frame recortado a lo que dibuja, sin suavizar.
+    toyThumb(kind) {
+      const T = window.FarmToys, K = T.KINDS[kind], img = T.images[kind], c = document.createElement('canvas'), S = 28;
+      c.width = S; c.height = S;
+      const g = c.getContext('2d');
+      if (!img || !g) return c;
+      const [l, r, u, d] = T.GRAB[kind], w = l + r, h = u + d, k = Math.min(1, S / Math.max(w, h));
+      g.imageSmoothingEnabled = k < 1;
+      const row = K.rows.rest ? K.rows.rest.row : 0;
+      g.drawImage(img, K.anchor[0] - l, row * K.cell + K.anchor[1] - u, w, h, Math.round((S - w * k) / 2), Math.round((S - h * k) / 2), w * k, h * k);
+      return c;
     },
     toyAtPoint(x, y, pad = 0) { const p = this.mapPoint(x, y); return window.FarmToys ? window.FarmToys.toyAt(this.toys, p.x, p.y, pad) : null; },
     // Arrastre como el de las camas: la posición real sólo cambia al soltarlo en un lugar válido (o el válido más
     // cercano); si no, vuelve. Al empezar a moverlo, lo que lo estaba usando se corta (brain.toyGrabbed).
     startToyDrag(t, x, y) {
-      if (t.back) return false;
+      if (t.back || t.appear) return false; // (v1.16) materializándose: todavía no se agarra
       const p = this.mapPoint(x, y);
       this.toyDrag = { toy: t, offset: { dx: p.x - t.x, dy: p.y - t.y }, start: { x, y }, moved: false };
       return true;
@@ -353,7 +585,13 @@
     endToyDrag(now) {
       const td = this.toyDrag, t = td.toy;
       this.toyDrag = null;
-      if (!td.moved) { this.clearToyDrag(t); return; } // un click: nada cambia
+      if (!td.moved) { // un click: nada cambia (v1.16: en la canasta, abre su panel)
+        this.clearToyDrag(t);
+        if (t.kind === 'basket') { if (this.basketPanel) this.closeBasket(); else this.openBasket(); }
+        return;
+      }
+      // (v1.16) Soltado sobre la canasta (con el puntero encima, ver onPointerMove): se guarda ahí.
+      if (td.over && t.kind !== 'basket' && this.storeToy(t.kind, now)) { this.clearToyDrag(t); return; }
       const target = window.FarmToys.dropPoint(t, { x: t.dx, y: t.dy }, this.toyContext());
       if (target) {
         t.x = target.x; t.y = target.y;
@@ -510,6 +748,7 @@
     onLangChange() {
       this.updateFollowBtn();
       this.updateAddBtn();
+      if (this.basketPanel) this.renderBasket(); // (v1.16)
     },
 
     updateAddBtn() {
@@ -580,6 +819,8 @@
     // Encuentro (las dos en cuadro) > caminar o animarse > de visita > quieta (la elegida un poco más).
     candidates(now) {
       const out = [], inEnc = new Set();
+      // (v1.16) Una anomalía que se reconstruye (o un juguete que sale de la canasta) es lo más interesante un rato.
+      for (const f of this.digiFx || []) if (f.type === 'materialize' && now < f.start + f.ms + 1500) out.push({ key: `disc:${f.kind}`, score: 3.5, x: f.x, y: f.y });
       for (const enc of this.brain.encounters) {
         inEnc.add(enc.a); inEnc.add(enc.b);
         const A = enc.a.agent, B = enc.b.agent;
@@ -773,6 +1014,26 @@
       ctx.restore();
     },
 
+    // (v1.16) Un juguete arrastrado sobre la canasta: anillo cian que respira en su base y una flecha encima
+    // (soltar acá lo guarda).
+    drawBasketTarget(ctx, now) {
+      const T = window.FarmToys, b = T && T.byKind(this.toys, 'basket');
+      if (!b) return;
+      const f = this.toScreen(b.x, b.y), k = 0.5 + 0.5 * Math.sin((now / 420) * Math.PI * 2), up = T.GRAB.basket[2] * VIEW_SCALE;
+      ctx.save();
+      ctx.strokeStyle = '#7ff6ff';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.55 + 0.4 * k;
+      ctx.beginPath();
+      ctx.ellipse(Math.round(f.x), Math.round(f.y - 1), 26 + 3 * k, 8 + k, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#7ff6ff';
+      const ax = Math.round(f.x), ay = Math.round(f.y - up - 10 - 3 * k);
+      ctx.fillRect(ax - 2, ay - 8, 4, 6);
+      ctx.beginPath(); ctx.moveTo(ax - 6, ay - 2); ctx.lineTo(ax + 6, ay - 2); ctx.lineTo(ax, ay + 4); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    },
+
     // Debug (panel admin → "Ver navegación"): zonas, rampas con su recorrido, obstáculos y agentes.
     drawNavDebug(ctx) {
       const map = window.FARM_MAP;
@@ -848,6 +1109,7 @@
       const { x, y } = toCanvasXY(e);
       const v = e.button === 0 ? this.petAt(x, y) : null;
       if (v) {
+        this.closeBasket(); // (v1.16)
         this.stopWalking(v, performance.now()); // el arrastre manda: corta paseo, animación o encuentro
         v.held = true;
         const f = this.toScreen(v.agent.x, v.agent.y);
@@ -857,6 +1119,7 @@
       // (v1.14) Después de las mascotas, los juguetes (salvo la canasta, que es decoración).
       const toy = e.button === 0 ? this.toyAtPoint(x, y, e.pointerType === 'touch' ? TOUCH_PAD : 0) : null; // con el dedo, más margen
       if (toy && this.startToyDrag(toy, x, y)) return;
+      this.closeBasket(); // (v1.16) tocar otra cosa cierra el panel de la canasta (agarrar un juguete no)
       // (v1.11) Prioridad: mascota (arriba), después cama desocupada, después cámara.
       const m = e.button === 0 ? this.bedAtPoint(x, y) : null;
       if (m && this.startBedDrag(m, x, y, performance.now())) return;
@@ -902,6 +1165,8 @@
         if (td.moved) {
           td.toy.dx = this.camX + x / VIEW_SCALE - td.offset.dx;
           td.toy.dy = this.camY + y / VIEW_SCALE - td.offset.dy;
+          // (v1.16) ¿Con el puntero sobre la canasta? Sólo soltarlo ahí lo guarda (pasar cerca no hace nada).
+          td.over = td.toy.kind !== 'basket' && window.FarmToys.DISCOVERABLE.includes(td.toy.kind) && this.overBasket(this.mapPoint(x, y));
         }
         return;
       }
@@ -958,6 +1223,8 @@
 
     onKeyDown(e) {
       this.touch();
+      if (this.basketPanel && e.code === 'Escape') { this.closeBasket(); return; } // (v1.16)
+      if (this.basketPanel && this.basketPanel.contains(document.activeElement)) return; // Enter en un botón del panel
       if (e.code === 'Enter') this.engine.setScreen('detail');
     },
 
@@ -1044,8 +1311,14 @@
       if (window.audioManager) window.audioManager.setListener(this.camX + width / VIEW_SCALE / 2, this.camY + height / VIEW_SCALE / 2);
       const pressing = this.mats.some((m) => now - m.pressAt < 600); // (v1.8) la manta cediendo
       const toysBusy = window.FarmToys && window.FarmToys.busy(this.toys, now); // (v1.14) pelota rodando, golpe, arrastre
-      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving || toysBusy ? MOVING_FPS
-        : this.effects.list.length || this.events.list.length || pressing ? EFFECTS_FPS : null;
+      // (v1.16) Descubrimientos: una reconstrucción o la canasta a medio guardar piden fluidez; la anomalía, sólo efectos.
+      const D = window.FarmDiscovery, anomaly = this.anomaly();
+      if (D) this.digiFx = D.pruneFx(this.digiFx, now);
+      const discBusy = D && (D.fxBusy(this.digiFx, now) || (this.toyDrag && this.toyDrag.over));
+      // Fuera de cuadro, la anomalía no pide frames (en reposo quedan los del motor).
+      const anomalySeen = anomaly && anomaly.x > this.camX - 20 && anomaly.x < this.camX + this.viewW + 20 && anomaly.y > this.camY - 10 && anomaly.y < this.camY + this.viewH + 30;
+      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving || toysBusy || discBusy ? MOVING_FPS
+        : this.effects.list.length || this.events.list.length || pressing || anomalySeen ? EFFECTS_FPS : null;
       // Capas (v1.6): el mundo se tiñe con la luz del momento; las señales para el jugador (marca de
       // la elegida, popó, íconos, avisos) y las luces (ventanas, luciérnagas) van sin teñir.
       //   fondo + agua/bandera → mariposas → tinte → ventanas → suelo → mascotas (teñidas aparte)
@@ -1111,6 +1384,16 @@
         const t = it.toy, y = t && t.moving ? Infinity : it.y + (t && t.kind === 'ball' ? BALL_DEPTH : 0);
         items.push({ y, prop: it });
       }
+      // (v1.16) La anomalía (pulsa más rápido mientras la investigan) y los efectos de descubrir, guardar y sacar.
+      if (D) {
+        if (anomaly) {
+          const key = `${anomaly.kind}@${anomaly.x},${anomaly.y}`, born = this.anomalyBorn && this.anomalyBorn.key === key ? this.anomalyBorn.at : null;
+          const focus = views.some((v) => v.behavior && v.behavior.visit && v.behavior.visit.poi === this.brain.anomalyPoi && v.behavior.visit.phase === 'stay');
+          const it = D.anomalyItem({ x: anomaly.x, y: anomaly.y, bornAt: born }, now, view, { focus });
+          if (it) items.push({ y: it.y, prop: it });
+        }
+        for (const it of D.fxItems(this.digiFx, now, view)) items.push({ y: it.y, prop: it });
+      }
       items.sort((p, q) => p.y - q.y || (p.v ? 0 : 1) - (q.v ? 0 : 1)); // estable: mascotas en su orden
       for (const it of items) {
         if (it.prop) { it.prop.draw(sctx); continue; }
@@ -1124,6 +1407,7 @@
         sctx.restore();
       }
       if (tinted) this.flushSpriteLayer(ctx, light);
+      if (this.toyDrag && this.toyDrag.over) this.drawBasketTarget(ctx, now); // (v1.16) sin teñir: se lee de noche
       A.drawFireflies(ctx, now, view, light);
       this.events.draw(ctx, now, view, light); // (v1.8) mariposa curiosa (vuela por encima) y luciérnagas
       if (window.farmDebug) this.drawNavDebug(ctx);

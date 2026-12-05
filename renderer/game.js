@@ -70,6 +70,9 @@
   setInterval(() => {
     if (engine.isPaused()) return;
     const byPet = Core.tickPets(farm.pets, TICK_SECONDS * sim.speed);
+    // (v1.16) Descubrimientos: el reloj de simulación activa avanza con el mismo timer y la misma velocidad que
+    // PetCore (con la app cerrada o en pausa, no). La granja hace aparecer la anomalía cuando toca (onStateChange).
+    if (window.FarmDiscovery) window.FarmDiscovery.advance(farm, TICK_SECONDS * 1000 * sim.speed);
     // (v1.12) Acciones visuales de mascotas que ya no están (quitadas, Jogress): fuera del registro.
     if (window.SharedActions) window.SharedActions.prune(farm.pets.map((p) => p.id));
     for (const [id, events] of Object.entries(byPet)) console.log(`[pet ${id}]`, events.join(', '));

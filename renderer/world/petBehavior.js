@@ -105,6 +105,24 @@
         basket:  { curioso: [0.4, 0.45], sociable: [0.3, 0.35], tranquilo: [0.35, 0.4], jugueton: [0.2, 0.3] }
       } },
 
+    // (v1.16) Descubrimientos (world/farmDiscovery.js): una anomalía de datos en la pradera. Cada una la nota un
+    // rato después de que aparece (noticeMs según el rasgo, más si está lejos: ×(1 + distancia/farPx)); desde
+    // ahí, cada vez que decide qué hacer va a investigarla con chance[rasgo] × temperamento (visit), que sube
+    // ramp por cada vez que no fue: siempre termina yendo, sin cortar nada (sólo se decide estando libre:
+    // dormida, enferma, en un encuentro, en una visita o arrastrada no). Una sola la investiga a la vez.
+    // with[rasgo]: chance de que otra libre y cercana la acompañe en el camino (paseo acompañado de v1.13).
+    // En la estadía: la mira (anticipación), la toca (touchMs), la reconstrucción empieza en commitMs (la granja
+    // confirma el descubrimiento una sola vez), y cuando el juguete aparece reacciona según su rasgo
+    // (cheer: celebra o sólo un ícono) y con useChance va a usarlo enseguida. Ninguna etapa queda afuera.
+    discovery: {
+      noticeMs: { curioso: [2000, 8000], jugueton: [5000, 15000], sociable: [7000, 20000], tranquilo: [12000, 35000] }, farPx: 400,
+      chance: { curioso: 0.85, jugueton: 0.7, sociable: 0.6, tranquilo: 0.45 }, ramp: 0.12,
+      with: { curioso: 0.25, sociable: 0.6, tranquilo: 0.15, jugueton: 0.4 }, withReach: 150,
+      stayMs: [9000, 11000], touchMs: 900, commitMs: 1500, useChance: 0.85,
+      cheer: { curioso: 0.6, sociable: 0.9, tranquilo: 0.4, jugueton: 1 },
+      icon: { curioso: 'question', sociable: 'love', tranquilo: 'love', jugueton: 'note' }
+    },
+
     // (v1.11) Camas personales: al elegir una cama para descansar, la propia es la primera opción con
     // esta probabilidad (si está libre); si no, el orden de siempre (la más cercana).
     // Convivencia (ver planInspect): cuánto tarda en volver a mirar la cama de la que se ocupó, y cuánto
@@ -182,7 +200,8 @@
     training: { icon: 'question', anim: null, look: false }, // (v1.14) muñeco de entrenamiento
     plush: { icon: 'love', anim: null, look: false },     // (v1.14) peluche
     pinwheel: { icon: 'question', anim: null, look: false }, // (v1.14) molinillo
-    basket: { icon: 'question', anim: null, look: false }   // (v1.15) mirar adentro de la canasta
+    basket: { icon: 'question', anim: null, look: false },  // (v1.15) mirar adentro de la canasta
+    anomaly: { icon: 'question', anim: null, look: false }  // (v1.16) investigar una anomalía de datos
   };
   // (v1.15) Ícono de interés por juguete (sin interés: "...").
   const DROP_ICON = { ball: 'note', plush: 'love', pinwheel: 'question', dummy: 'note', basket: 'question' };
@@ -269,7 +288,8 @@
       follows: { started: 0, together: 0, ended: {} },
       contagion: { triggered: 0, approaches: 0 },
       toys: { kicks: 0, ballWatch: 0, games: 0, gameKicks: 0, sessions: 0, attacks: 0, light: 0, heavy: 0, soft: 0, watchers: 0, tries: 0, plush: 0, pinwheel: 0, pinwheelTouch: 0, // (v1.14)
-        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0 } // (v1.15)
+        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0 }, // (v1.15)
+      discovery: { noticed: 0, declined: 0, investigations: 0, arrived: 0, commits: 0, failed: 0, companions: 0, uses: 0 } // (v1.16)
     });
     const greetAt = new Map(); // "p1|p2" → último saludo (o intento) al cruzarse
     let nextGreetCheck = 0;
@@ -606,10 +626,12 @@
     function spotTaken(slot, poi, v, views) {
       // (v1.11) Una cama que alguien está moviendo no se elige como destino (ver farmScreen: bed drag).
       if (slot.mat && slot.mat.moving) return true;
+      // (v1.16) La anomalía: una sola mascota la investiga; desaparecida o ya reconstruyéndose, no se elige.
+      if (poi.anomaly && (!anomaly || anomaly.busy || views.some((o) => o !== v && o.behavior && o.behavior.visit && o.behavior.visit.poi === poi))) return true;
       // (v1.14) Un juguete agarrado, rodando o (pelota, muñeco) en uso por otra no se elige.
       if (poi.toy) {
         const t = toyOf(poi.toy);
-        if (!t || t.moving || t.back || t.roll) return true;
+        if (!t || t.moving || t.back || t.roll || t.appear) return true;
         if (poi.single && (views.some((o) => o !== v && o.behavior && o.behavior.visit && o.behavior.visit.poi === poi) || (poi.toy === 'ball' && ballInGame()))) return true;
       }
       return views.some((o) => o !== v && (
@@ -651,7 +673,7 @@
       const t = traitOf(v), a = v.agent;
       const others = views.filter((o) => o !== v);
       const near = (p, o) => spotsOf(p).some((s) => Math.hypot(o.agent.x - s.x, o.agent.y - s.y) < CONFIG.visit.company);
-      const all = allPois();
+      const all = only === ANOMALY_POI.id ? (anomaly ? [ANOMALY_POI] : []) : allPois(); // (v1.16) sólo si se pide
       const scored = (only ? all.filter((p) => p.id === only) : all).map((p) => {
         // (v1.8) Un lugar repartido por el mapa está "a media distancia" desde cualquier lado.
         const d = p.spread ? CONFIG.visit.spreadDist : Math.hypot(p.x - a.x, p.y - a.y);
@@ -864,7 +886,7 @@
       st.visit.script = scriptFor(v, poi, now, { variant, manual, until: st.visit.until, slot });
       if (st.visit.script) stats.activities[st.visit.script.kind] = (stats.activities[st.visit.script.kind] || 0) + 1;
       // (v1.13) Descubrir algo (el pasto, las flores, el agua) puede despertar la curiosidad de otra cercana.
-      const curious = { pinwheel: () => toyOf('pinwheel'), basket: () => toyOf('basket'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
+      const curious = { anomaly: () => anomaly && { x: anomaly.x, y: anomaly.y }, pinwheel: () => toyOf('pinwheel'), basket: () => toyOf('basket'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
       const at = curious[poi.activity] && curious[poi.activity]();
       if (at && !manual) contagion(v, at, allViews, now);
     }
@@ -1020,6 +1042,7 @@
       if (poi.activity === 'plush') return plushScript(v, now, sc);
       if (poi.activity === 'pinwheel') return pinwheelScript(v, now, sc);
       if (poi.activity === 'basket') return basketScript(v, now, sc);      // (v1.15)
+      if (poi.activity === 'anomaly') return anomalyScript(v, now, sc);    // (v1.16)
       if (poi.activity === 'flowers') {
         // (v1.8) Llega al lado de la mata mirándola (anticipación), la investiga (el pasto de la mata
         // se mueve con un roce suave) y después la "huele" contenta: pet, o celebrate si la especie
@@ -1618,6 +1641,8 @@
           if (plan) { st.tryToy = null; st.last = 'visit'; stats.toys.tries++; startVisit(v, plan, now); return; }
         }
       }
+      // (v1.16) Una anomalía que ya notó: va a investigarla (o no esta vez; la próxima, más probable).
+      if (anomaly && investigate(v, views, now)) return;
       const w = Object.assign({}, t.weights);
       // (v1.13) Temperamento: cómo está ahora mueve un poco cada peso (acotado, ver temper).
       const tm = temper(v, now);
@@ -1829,7 +1854,8 @@
     let toys = [], matList = [];
     const TOYS = () => window.FarmToys;
     const toyOf = (kind) => toys.find((t) => t.kind === kind) || null;
-    const toyCtx = (extra) => Object.assign({ nav, map: nav.map, mats: matList, toys, zone: 'pradera' }, extra);
+    // (v1.16) La anomalía en espera cuenta como un juguete más para la pelota (no rueda ni para encima).
+    const toyCtx = (extra) => Object.assign({ nav, map: nav.map, mats: matList, toys: anomaly ? toys.concat([{ kind: anomaly.kind, x: anomaly.x, y: anomaly.y, anomaly: true }]) : toys, zone: 'pradera' }, extra);
     // Un lugar por juguete; x, y y los puntos salen del juguete en cada consulta (Object.assign copiaría los
     // getters como valores: se definen aparte).
     function toyPoi(kind, def) {
@@ -1863,7 +1889,7 @@
     const spotCache = {};
     function toySpots(kind) {
       const t = toyOf(kind);
-      if (!t || !TOYS() || t.moving || t.back || t.roll) return [];
+      if (!t || !TOYS() || t.moving || t.back || t.roll || t.appear) return []; // (v1.16) materializándose: todavía no
       const key = `${t.x},${t.y},${matList.length},${toys.map((o) => o.x + ':' + o.y).join(',')}`;
       if (spotCache[kind] && spotCache[kind].key === key) return spotCache[kind].spots;
       let spots;
@@ -2027,6 +2053,96 @@
       return out;
     }
 
+    // ---- Descubrimientos (v1.16) ----
+    // La anomalía en espera (world/farmDiscovery.js) como un lugar propio: un punto a cada lado, donde hay
+    // suelo, con el paso libre hasta ella. No entra en las visitas al azar: sólo se va a investigar (investigate).
+    // anomaly: { id, kind, x, y, busy } o null (la pone la granja con setAnomaly). busy: ya se reconstruye.
+    let anomaly = null;
+    const ANOMALY_POI = { id: 'anomalia', name: 'Anomalía', zone: 'pradera', activity: 'anomaly', stayMs: CONFIG.discovery.stayMs, single: true, anomaly: true };
+    Object.defineProperty(ANOMALY_POI, 'x', { get: () => (anomaly ? anomaly.x : 0) });
+    Object.defineProperty(ANOMALY_POI, 'y', { get: () => (anomaly ? anomaly.y : 0) });
+    Object.defineProperty(ANOMALY_POI, 'spots', { get: () => {
+      if (!anomaly) return [];
+      return [-1, 1].map((side) => ({ x: anomaly.x + side * 20, y: anomaly.y + 1, side, exact: true }))
+        .filter((s) => nav.walkable(s.x, s.y, 'pradera') && nav.segmentClear(s.x, s.y, anomaly.x, anomaly.y, ['pradera']));
+    } });
+    function setAnomaly(a) {
+      const prev = anomaly;
+      anomaly = a ? { id: a.id || `${a.kind}@${a.x},${a.y}`, kind: a.kind, x: a.x, y: a.y, busy: !!a.busy } : null;
+      for (const k of Object.keys(spotCache)) delete spotCache[k]; // la pelota tiene otro obstáculo (o uno menos)
+      return prev;
+    }
+    // ¿Ya la notó? La primera vez que la ve en espera, se anota cuándo la va a notar (según su rasgo y lo lejos).
+    function noticed(v, now) {
+      const st = state(v, now), D = CONFIG.discovery;
+      if (st.anomalyId !== anomaly.id) {
+        const d = Math.hypot(v.agent.x - anomaly.x, v.agent.y - anomaly.y);
+        st.anomalyId = anomaly.id;
+        st.anomalyAt = now + span(D.noticeMs[v.pet.personality] || [5000, 15000]) * (1 + d / D.farPx);
+        st.anomalyTries = 0;
+        st.anomalySeen = false;
+      }
+      if (now < st.anomalyAt) return false;
+      if (!st.anomalySeen) { st.anomalySeen = true; stats.discovery.noticed++; }
+      return true;
+    }
+    // Al decidir (libre, sin nada en curso): ir a investigarla. true si salió hacia ella.
+    function investigate(v, views, now) {
+      const st = state(v, now), D = CONFIG.discovery;
+      if (anomaly.busy || !noticed(v, now)) return false;
+      if (ANOMALY_POI.spots.every((sl) => spotTaken(sl, ANOMALY_POI, v, views))) return false; // otra ya va
+      const p = Math.min(1, ((D.chance[v.pet.personality] ?? 0.6) + D.ramp * (st.anomalyTries || 0)) * temper(v, now).visit);
+      if (rnd() >= p) { st.anomalyTries = (st.anomalyTries || 0) + 1; stats.discovery.declined++; return false; }
+      const plan = planVisit(v, views, now, ANOMALY_POI.id);
+      if (!plan) { st.anomalyTries = (st.anomalyTries || 0) + 1; return false; }
+      st.last = 'visit';
+      startVisit(v, plan, now);
+      react(v, 'question', now, 150); // "¿y eso?"
+      stats.discovery.investigations++;
+      // A veces otra libre y cercana la acompaña (la sigue un rato, como en un paseo juntas).
+      const others = views.filter((o) => o !== v && available(o) && !o.walking && !o.acting && Math.hypot(o.agent.x - v.agent.x, o.agent.y - v.agent.y) <= D.withReach)
+        .filter((o) => { const so = state(o, now); return !so.encounter && !so.invitedBy && !so.visit && !so.follow && (so.mode === 'idle' || so.mode === 'rest' || so.mode === 'express'); });
+      for (const o of others) {
+        if (rnd() >= (D.with[o.pet.personality] ?? 0.3) || !canFollow(o, v, views, now)) continue;
+        settle(o, now, 0);
+        if (startFollow(o, v, now, segLen(v.agent.path, v.agent) / CONFIG.speed * 1000 + 4000)) { react(o, 'question', now, 500); stats.discovery.companions++; }
+        break;
+      }
+      return true;
+    }
+    // Estadía en la anomalía: la mira, la toca, la reconstrucción empieza (la granja confirma: opts.onDiscover
+    // devuelve cuánto dura, o 0 si ya no estaba), y cuando el juguete aparece reacciona contenta y a veces va a
+    // usarlo. Si la cortan antes de commitMs, la anomalía queda donde estaba (nada se pierde).
+    function anomalyScript(v, now, sc) {
+      const D = CONFIG.discovery, A = CONFIG.activity.anticipateMs, p = v.pet.personality, a = anomaly;
+      if (!a) return null;
+      stats.discovery.arrived++;
+      faceToward(v, a.x);
+      const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      step(A + 200, (t) => react(v, 'question', t));
+      step(A + D.touchMs, (t) => { faceToward(v, a.x); act(v, 'pet', 1, t); });
+      step(D.commitMs, (t) => {
+        const ms = anomaly && anomaly.id === a.id && opts.onDiscover ? (() => { try { return opts.onDiscover(v, a, t) || 0; } catch (e) { console.warn('[petBehavior] onDiscover', e); return 0; } })() : 0;
+        if (!ms) { stats.discovery.failed++; sc.steps.push({ at: t + 600, run: (u) => finale(v, sc, u) }); return; }
+        stats.discovery.commits++;
+        const at = t + ms * 0.7; // el juguete ya se ve: reacción
+        sc.steps.push({ at, run: (u) => {
+          faceToward(v, a.x);
+          if (rnd() < (D.cheer[p] ?? 0.6)) act(v, 'celebrate', 1, u);
+          react(v, D.icon[p] || 'note', u);
+        } });
+        sc.steps.push({ at: at + 2200, run: (u) => {
+          if (rnd() >= D.useChance) { finale(v, sc, u); return; }
+          const poi = TOY_POIS[a.kind], plan = poi && planVisit(v, allViews, u, poi.id, CONFIG.drop.useReach);
+          if (plan) { stats.discovery.uses++; startVisit(v, plan, u); } else finale(v, sc, u);
+        } });
+        sc.steps.sort((x, y) => x.at - y.at);
+      });
+      sc.steps.sort((x, y) => x.at - y.at);
+      sc.kind = 'anomaly';
+      return sc;
+    }
+
     // (v1.15) Canasta: se acerca, mira adentro (ícono de curiosidad) y, si hay algo, lo revuelve con el sonido de
     // hojas (a veces). El resto de las veces sólo mira. Sin animación propia: 'pet' si la especie la tiene.
     function basketScript(v, now, sc) {
@@ -2045,7 +2161,8 @@
 
     return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats,
       temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
-      setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS }; // (v1.14)
+      setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS, // (v1.14)
+      setAnomaly, anomalyPoi: ANOMALY_POI, get anomaly() { return anomaly; } }; // (v1.16)
   }
 
   window.PetBehavior = { CONFIG, PERSONALITIES, createBrain, idleName };

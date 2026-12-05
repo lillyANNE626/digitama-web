@@ -3,6 +3,8 @@
 //   { version: 2, pets: [ { id, num, ...estado de la mascota } ], activePetId, nextNum, lastSaved,
 //     world: { clock: { baseWorld, baseReal, speed }, lighting, audio: { on, master, bgm, sfx, ambient } } }
 //   (world desde v1.6; audio desde v1.6.2, que reemplaza a music: { volume } de v1.6.1)
+//   props: { basket: { x, y }, ball: { state, x?, y? }, … } (v1.14; estados desde v1.16, ver normalizeProps)
+//   discovery: { simMs, nextAt, anomaly } (v1.16, ver normalizeDiscovery)
 //
 // `id` es estable ("p1", "p2"…) y `num` es el número visible para distinguir dos de la misma
 // especie. El reloj offline es uno solo para toda la granja (lastSaved).
@@ -206,23 +208,66 @@ function normalizeWorld(w) {
 
 // Juguetes (v1.14, world/farmToys.js): sólo la posición de cada uno, { ball: { x, y }, … }. Lo que no tiene
 // forma válida se descarta (la granja lo vuelve a colocar al entrar). Partidas anteriores: {}.
-const PROP_KINDS = ["ball", "plush", "pinwheel", "dummy", "basket"];
-function normalizeProps(p) {
+//
+// (v1.16, Little Discoveries) Los juguetes se descubren: cada uno tiene una sola identidad y un estado,
+//   { state: "undiscovered" }            todavía no se materializó
+//   { state: "stored" }                  descubierto, adentro de la canasta
+//   { state: "placed", x, y }            descubierto, en la granja (sin x/y: la granja lo coloca al entrar)
+// La canasta no se descubre: sigue siendo { x, y }. Lo que sólo vive en el juguete (rodar, golpe, arrastre)
+// sigue sin guardarse. El progreso es de la granja, no de una mascota: renacer, evolucionar o la Jogress no lo
+// tocan (sólo cambian farm.pets).
+const TOY_KINDS = ["ball", "plush", "pinwheel", "dummy"]; // los que se descubren (en orden de la canasta)
+// Juguetes que toda granja de antes de v1.16 ya tenía: v1.14 y v1.15 colocaban los cuatro siempre, en
+// cualquier partida, aunque su lugar no estuviera guardado (assignToys los ponía al entrar). Una partida
+// vieja los conserva todos; un juguete que se agregue después no está en esta lista y queda sin descubrir.
+const LEGACY_TOYS = ["ball", "plush", "pinwheel", "dummy"];
+const TOY_STATES = ["undiscovered", "stored", "placed"];
+// legacy: la partida es de antes de v1.16 (no tiene `discovery`).
+function normalizeProps(p, legacy) {
   const out = {};
-  if (!p || typeof p !== "object" || Array.isArray(p)) return out;
-  for (const k of PROP_KINDS) {
-    const v = p[k];
-    if (v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y)) out[k] = { x: v.x, y: v.y };
+  const src = p && typeof p === "object" && !Array.isArray(p) ? p : {};
+  const xy = (v) => v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y);
+  for (const k of TOY_KINDS.concat(["basket"])) {
+    const v = src[k];
+    if (!TOY_KINDS.includes(k)) { if (xy(v)) out[k] = { x: v.x, y: v.y }; continue; }
+    if (legacy) {
+      // Lo que ya tenía: en su lugar guardado si lo hay; si no, la granja lo coloca (o lo guarda en la canasta).
+      if (LEGACY_TOYS.includes(k)) out[k] = xy(v) ? { state: "placed", x: v.x, y: v.y } : { state: "placed" };
+      else out[k] = { state: "undiscovered" };
+      continue;
+    }
+    // Sin estado pero con un lugar válido (datos editados a mano): estaba en la granja; nunca se "olvida".
+    const st = v && typeof v === "object" && TOY_STATES.includes(v.state) ? v.state : xy(v) ? "placed" : "undiscovered";
+    out[k] = st === "placed" ? (xy(v) ? { state: "placed", x: v.x, y: v.y } : { state: "placed" }) : { state: st };
   }
   return out;
 }
+// Descubrimientos (v1.16, world/farmDiscovery.js): reloj de simulación activa de la granja (simMs, sólo avanza
+// con la app abierta), cuándo aparece la próxima anomalía (nextAt, en ese reloj; null = sin programar) y la
+// anomalía que espera ser investigada, si hay ({ kind, x, y }: quieta desde que aparece). Lo inválido se
+// descarta: una anomalía de algo ya descubierto, o con datos rotos, no se conserva.
+function normalizeDiscovery(d, props) {
+  const src = d && typeof d === "object" && !Array.isArray(d) ? d : {};
+  const out = {
+    simMs: Number.isFinite(src.simMs) && src.simMs >= 0 ? src.simMs : 0,
+    nextAt: Number.isFinite(src.nextAt) && src.nextAt >= 0 ? src.nextAt : null,
+    anomaly: null
+  };
+  const a = src.anomaly;
+  if (a && typeof a === "object" && TOY_KINDS.includes(a.kind) && props[a.kind] && props[a.kind].state === "undiscovered"
+    && Number.isFinite(a.x) && Number.isFinite(a.y)) out.anomaly = { kind: a.kind, x: a.x, y: a.y };
+  return out;
+}
+const isLegacyFarm = (raw) => !(raw && raw.discovery && typeof raw.discovery === "object" && !Array.isArray(raw.discovery));
 
 // Valida y completa una granja leída del guardado (ids únicos, máximo MAX_PETS, activa válida).
 function normalizeFarm(raw) {
   // jogressSeen (v1.10): parejas ya anunciadas como desbloqueadas (ver core/jogress.js). Ausente en
   // partidas anteriores: arranca vacío.
   const seen = raw.jogressSeen && typeof raw.jogressSeen === "object" && !Array.isArray(raw.jogressSeen) ? raw.jogressSeen : {};
-  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true, jogressSeen: seen, props: normalizeProps(raw.props) };
+  // (v1.16) Sin `discovery`: partida de antes de los descubrimientos (conserva sus juguetes, ver normalizeProps).
+  const props = normalizeProps(raw.props, isLegacyFarm(raw));
+  const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true, jogressSeen: seen, props, discovery: normalizeDiscovery(raw.discovery, props) };
   for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_PETS)) {
     const pet = migrate(p);
     if (!pet.id || farm.pets.some((q) => q.id === pet.id)) pet.id = null;
@@ -243,7 +288,13 @@ function normalizeFarm(raw) {
 function farmFromSinglePet(old) {
   const pet = Object.assign(migrate(old), { id: "p1", num: 1 });
   ensurePersonality(pet);
-  return { version: 2, pets: [pet], activePetId: "p1", nextNum: 2, lastSaved: old.lastSaved || Date.now(), world: {}, props: {} };
+  const props = normalizeProps({}, true); // (v1.16) partida vieja: con sus juguetes
+  return { version: 2, pets: [pet], activePetId: "p1", nextNum: 2, lastSaved: old.lastSaved || Date.now(), world: {}, props, discovery: normalizeDiscovery(null, props) };
+}
+
+// (v1.16) Granja nueva: la canasta (que la granja coloca al entrar) y ningún juguete descubierto.
+function freshFarm() {
+  return normalizeFarm({ pets: [], discovery: {} });
 }
 
 // Escribe la granja migrada y sólo si se puede releer igual retira el guardado viejo.
@@ -287,7 +338,7 @@ function loadFarm() {
   } else {
     const oldRaw = safeGet(OLD_KEY);
     const old = readJSON(OLD_KEY);
-    farm = old ? farmFromSinglePet(old) : normalizeFarm({ pets: [] });
+    farm = old ? farmFromSinglePet(old) : freshFarm();
     loadFarm.migrated = old ? persistMigration(farm, oldRaw) : null;
   }
   loadFarm.rerolled = fixRepeatedLines(farm);
@@ -476,5 +527,6 @@ function takeOfflineEvents() { return [].concat(...Object.values(takeOfflineEven
 window.GameState = {
   MAX_PETS, PERSONALITIES, randomEgg, eggOf, freshEgg, lineChain, fixRepeatedLines, loadFarm, saveFarm, activePet, setActivePet, addPet, removePet, newGame, setPersonality, takeOfflineEventsByPet,
   loadState, saveState, takeOfflineEvents, clamp, farm: () => current,
-  exportSave, parseSave, importSave, importBackup, restoreImportBackup, SAVE_FORMAT, IMPORT_BACKUP_KEY
+  exportSave, parseSave, importSave, importBackup, restoreImportBackup, SAVE_FORMAT, IMPORT_BACKUP_KEY,
+  TOY_KINDS, LEGACY_TOYS, TOY_STATES, normalizeFarm, freshFarm // (v1.16)
 };

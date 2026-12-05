@@ -42,7 +42,12 @@
     // (v1.14) Golpes al muñeco de entrenamiento: amortiguados, como contra tela acolchada. Reutilizan el "fump"
     // de tela de la manta (suave) y el "thud" de la tierra (fuerte), más bajos: autónomos y discretos.
     trainingHitSoft: { src: 'audio/sfx/mat_settle.ogg', gain: 0.3 },
-    trainingHitHeavy: { src: 'audio/sfx/ground_land.ogg', gain: 0.4 }
+    trainingHitHeavy: { src: 'audio/sfx/ground_land.ogg', gain: 0.4 },
+    // (v1.16) Descubrir un juguete (la anomalía se reconstruye), guardarlo en la canasta y sacarlo. Síntesis propia
+    // (tools/audio/make-sfx.py): un arpegio digital suave y dos "blips" cortos, por debajo de la evolución.
+    discover: { src: 'audio/sfx/discover.ogg', gain: 0.55 },
+    toyStore: { src: 'audio/sfx/toy_store.ogg', gain: 0.5 },
+    toyRetrieve: { src: 'audio/sfx/toy_retrieve.ogg', gain: 0.5 }
   };
   const COOLDOWN_MS = 400;
   // Sonidos autónomos (lo que la mascota hace sola): más bajos que una acción del jugador y espaciados.

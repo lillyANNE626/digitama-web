@@ -29,6 +29,10 @@
     basket: { src: 'sprites/world/toy_basket.png', cell: 48, anchor: [24, 40], foot: 14, gap: 44, rows: { empty: { row: 0, fps: 1, still: true }, partial: { row: 1, fps: 1, still: true }, full: { row: 2, fps: 1, still: true } } }
   };
   const ORDER = ['ball', 'plush', 'pinwheel', 'dummy', 'basket'];
+  // (v1.16) Los que se descubren (world/farmDiscovery.js) y se guardan en la canasta; la canasta está desde el principio.
+  const DISCOVERABLE = ['ball', 'plush', 'pinwheel', 'dummy'];
+  // Lo que se guarda de un juguete en la granja: con su estado (v1.16) salvo la canasta.
+  const propOf = (kind, x, y) => (DISCOVERABLE.includes(kind) ? { state: 'placed', x: Math.round(x), y: Math.round(y) } : { x: Math.round(x), y: Math.round(y) });
   // Dónde aparecen por primera vez (px del mapa): lugares de la pradera y el patio verificados con la navegación
   // real (tools/sim/toys-check.js). Si alguno no es válido (por una cama o un cambio del mapa), se busca otro
   // cerca y, si no, en las áreas de abajo.
@@ -107,11 +111,17 @@
   // (datos rotos, una cama encima, el mapa cambió) se colocan de nuevo; los que están bien no se mueven. Una
   // instancia de cada uno. `prev`: los objetos de antes (se conservan si no cambiaron, con su estado temporal).
   // ctx: { nav, map, mats, reachable, random }. Devuelve { toys, props, changed }. Idempotente.
+  // (v1.16) Sólo están en la granja los descubiertos que no están en la canasta (state 'placed'); los demás
+  // (sin descubrir o guardados) no tienen objeto y su entrada se copia tal cual. Uno colocado que no tiene lugar
+  // válido ni encuentra otro pasa a la canasta (nunca se pierde). Sin entrada (props crudos de antes de v1.16,
+  // pruebas): como siempre, se coloca. state.js completa las entradas de toda partida guardada.
   function assignToys(props, prev, ctx) {
     const toys = [], out = {};
     let changed = false;
     for (const kind of ORDER) {
       const saved = props && props[kind];
+      const disc = DISCOVERABLE.includes(kind);
+      if (disc && saved && (saved.state === 'stored' || saved.state === 'undiscovered')) { out[kind] = { state: saved.state }; continue; }
       const fctx = Object.assign({}, ctx, { toys });
       // El objeto vivo manda sobre lo guardado: una pelota rodando, un juguete que se arrastra o vuelve, o uno ya
       // colocado en un lugar válido, se conserva tal cual (nunca se reemplaza por otro: no se duplica ni "vuelve").
@@ -122,15 +132,15 @@
       if (old && (old.roll || old.moving || old.back || fits({ x: old.x, y: old.y }, old))) {
         toys.push(old);
         const at = old.roll ? old.roll.to : { x: old.x, y: old.y };
-        out[kind] = { x: Math.round(at.x), y: Math.round(at.y) };
+        out[kind] = propOf(kind, at.x, at.y);
         if (!saved || saved.x !== out[kind].x || saved.y !== out[kind].y) changed = true;
         continue;
       }
       let p = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && fits({ x: saved.x, y: saved.y }) ? { x: saved.x, y: saved.y } : null;
       if (!p) { p = place(kind, fctx); changed = true; }
-      if (!p) continue; // sin lugar (no debería pasar en el mapa actual): ese juguete no está
+      if (!p) { if (disc) out[kind] = { state: 'stored' }; continue; } // sin lugar: a la canasta (la canasta, no está)
       toys.push(make(kind, p.x, p.y));
-      out[kind] = { x: p.x, y: p.y };
+      out[kind] = propOf(kind, p.x, p.y);
     }
     return { toys, props: out, changed };
   }
@@ -182,8 +192,11 @@
   // Avanza lo que se mueve (la pelota). Devuelve eventos de ahora: [{ toy, type: 'stopped' }].
   function update(toys, now) {
     const events = [];
-    for (const t of toys || []) if (t.kind === 'basket') t.fill = basketFill(toys, t);
+    // (v1.16) La canasta se llena con lo que tiene guardado (t.stored, lo pone la granja); sin ese dato, como en
+    // v1.15, con los juguetes que tiene al lado.
+    for (const t of toys || []) if (t.kind === 'basket') t.fill = Number.isFinite(t.stored) ? t.stored : basketFill(toys, t);
     for (const t of toys || []) {
+      if (t.appear && now >= t.appear.until) t.appear = null; // (v1.16) terminó de materializarse: ya se usa
       if (t.roll) {
         const r = t.roll, k = Math.max(0, Math.min(1, (now - r.start) / r.dur));
         if (now >= r.start) { t.x = r.from.x + (r.to.x - r.from.x) * k; t.y = r.from.y + (r.to.y - r.from.y) * k; }
@@ -201,7 +214,7 @@
     return events;
   }
   // ¿Se está moviendo o animando algo? (para pedir más fps)
-  const busy = (toys, now) => (toys || []).some((t) => t.roll || t.moving || t.back || (t.anim && (t.anim.until == null || now < t.anim.until) && !KINDS[t.kind].rows[t.anim.name].still));
+  const busy = (toys, now) => (toys || []).some((t) => t.roll || t.moving || t.back || t.appear || (t.anim && (t.anim.until == null || now < t.anim.until) && !KINDS[t.kind].rows[t.anim.name].still));
 
   // Frame en `now`: { row, col, flip }.
   function frameOf(t, now, gust) {
@@ -281,13 +294,18 @@
       const img = images[t.kind];
       if (!img) continue;
       const K = KINDS[t.kind], s = view.scale, tx = t.dx != null ? t.dx : t.x, ty = t.dy != null ? t.dy : t.y;
+      // (v1.16) Materializándose: no se ve hasta el destello (antes lo dibuja world/farmDiscovery.js) y aparece
+      // en un instante corto.
+      const ap = t.appear && now < t.appear.until ? t.appear : null;
+      const alpha = ap ? Math.max(0, Math.min(1, (now - ap.reveal) / 120)) : 1;
+      if (alpha <= 0) continue;
       const lift = t.moving ? 6 : 0; // levantado mientras se arrastra
       // Al soltarlo, rebota un instante (mismo tiempo y altura que las mascotas al aterrizar).
-      const land = t.landAt != null && now - t.landAt < LAND.ms ? Math.sin(((now - t.landAt) / LAND.ms) * Math.PI) * LAND.px : 0;
+      const land = t.landAt != null && now >= t.landAt && now - t.landAt < LAND.ms ? Math.sin(((now - t.landAt) / LAND.ms) * Math.PI) * LAND.px : 0;
       const x = (tx - K.anchor[0] - view.camX) * s, y = (ty - K.anchor[1] - lift - view.camY + land) * s, w = K.cell * s;
       if (x > view.width || y > view.height || x + w < 0 || y + w < 0) continue;
       const fr = frameOf(t, now, gust ? gust(t.x, t.y, now) : false);
-      out.push({ y: ty, toy: t, draw: (ctx) => {
+      const paint = (ctx) => {
         if (lift) { ctx.save(); ctx.globalAlpha = 0.35; ctx.fillStyle = '#0b1220'; ctx.beginPath(); ctx.ellipse(Math.round((tx - view.camX) * s), Math.round((ty - view.camY) * s), K.foot * s * 0.8, 3 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
         if (!fr.flip) { ctx.drawImage(img, fr.col * K.cell, fr.row * K.cell, K.cell, K.cell, Math.round(x), Math.round(y), w, w); return; }
         // Espejado alrededor del anclaje (la base queda en su lugar).
@@ -296,10 +314,14 @@
         ctx.scale(-1, 1);
         ctx.drawImage(img, fr.col * K.cell, fr.row * K.cell, K.cell, K.cell, Math.round(-K.anchor[0] * s), Math.round(y), w, w);
         ctx.restore();
+      };
+      out.push({ y: ty, toy: t, draw: (ctx) => {
+        if (alpha >= 1) { paint(ctx); return; }
+        ctx.save(); ctx.globalAlpha = alpha; paint(ctx); ctx.restore();
       } });
     }
     return out;
   }
 
-  window.FarmToys = { KINDS, ORDER, HOME, BALL, BASKET, LAND, PLACE, GRAB, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, update, busy, frameOf, toyAt, dropPoint, items, basketFill, basketState };
+  window.FarmToys = { DISCOVERABLE, propOf, make, KINDS, ORDER, HOME, BALL, BASKET, LAND, PLACE, GRAB, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, update, busy, frameOf, toyAt, dropPoint, items, basketFill, basketState };
 })();
