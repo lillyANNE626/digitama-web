@@ -128,6 +128,7 @@ const DEFAULT_STATE = (species = randomEgg()) => ({
   farmX: null, farmY: null, farmZone: null, // posición en la DigiFarm (px del mapa; ver world/farmMap.js)
   personality: null,   // uno de PERSONALITIES; se completa al cargar (ver ensurePersonality)
   lastSocialAt: null,  // ageMinutes del último bonus social (ver PetCore.socialBonus)
+  lastDropPlayAt: null, // (v1.19.1) ageMinutes del último vínculo por jugar con un juguete soltado (PetCore.playBond)
   bed: null,           // (v1.11) cama personal {x, y, color}; la asigna FarmProps.assignBeds
   calls: {},
   lastSaved: Date.now()

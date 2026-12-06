@@ -29,6 +29,9 @@
       points: { feed: 1, play: 2, pet: 1, clean: 1, medicine: 1 },
       callAnswered: 2,
       petCooldownMin: 1,        // acariciar seguido no suma más
+      // (v1.19.1) Le soltaste un juguete y fue a jugar con él: +dropPlay, como mucho una vez cada
+      // dropPlayCooldownMin minutos de su edad (soltar y soltar no suma más). Ver playBond.
+      dropPlay: 5, dropPlayCooldownMin: 15,
       // Puntos para cada nivel. v1.15: un 10 % menos que antes ([0, 10, 25, 50, 90, 150, 230, 330]),
       // redondeado hacia abajo, para que subir de nivel (y llegar al máximo) sea un poco más fácil.
       levels: [0, 9, 22, 45, 81, 135, 207, 297]
@@ -340,11 +343,25 @@
     return s.happiness - before;
   }
 
+  // (v1.19.1) Jugó con un juguete que le soltó el jugador (la granja lo llama al llegar a jugar). Devuelve
+  // { pts, events } (events: ['bondUp'] si subió de nivel); 0 puntos si no corresponde o está en su pausa.
+  function playBond(s) {
+    const B = TUNING.bond, out = { pts: 0, events: [] };
+    if (!B.dropPlay || !s || s.dead || s.sleeping || s.sick || isEgg(s)) return out;
+    if (s.lastDropPlayAt != null && s.ageMinutes - s.lastDropPlayAt < B.dropPlayCooldownMin) return out;
+    s.lastDropPlayAt = s.ageMinutes;
+    const prev = bondLevel(s);
+    s.bond = (s.bond || 0) + B.dropPlay;
+    out.pts = B.dropPlay;
+    if (bondLevel(s) > prev) out.events.push('bondUp');
+    return out;
+  }
+
   function evolveNow(s) {
     const events = [];
     if (!s.dead) checkEvolution(s, events, true);
     return events;
   }
 
-  window.PetCore = { TUNING, clamp, tick, tickPets, act, blockedReason, applyOffline, setSpecies, isEgg, evolveNow, socialBonus, bondLevel, bondProgress, evolutionInfo };
+  window.PetCore = { TUNING, clamp, tick, tickPets, act, blockedReason, applyOffline, setSpecies, isEgg, evolveNow, socialBonus, playBond, bondLevel, bondProgress, evolutionInfo };
 })();

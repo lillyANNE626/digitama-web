@@ -38,7 +38,8 @@
       ] }
     },
     links: [],
-    obstacles: [],
+    // (v1.19.1) La base del monumento (se mudó del claro: la ribera estaba más vacía).
+    obstacles: [{ rect: [318, 140, 24, 10], attraction: 'monument' }],
 
     // Llegada desde el claro: la terraza del oeste, al pie del sendero.
     spawn: { x: 40, y: 268, zone: 'ribera' },
@@ -79,10 +80,15 @@
       // (map.swarm), que tira más (sobre todo a las curiosas y las juguetonas: PERSONALITIES.places).
       { id: 'luciernagas', name: 'Claro de luciérnagas', x: 630, y: 142, zone: 'ribera', activity: 'fireflies', night: true, stayMs: [14000, 22000],
         spots: [{ x: 630, y: 142, tx: 632 }, { x: 612, y: 146, tx: 632 }] },
-      { id: 'sombra', name: 'Sombra del sendero', x: 300, y: 160, zone: 'ribera', activity: 'shade', stayMs: [12000, 20000],
+      // (v1.19.1) El monumento de datos, en el borde de arriba del tramo más ancho del sendero, contra los árboles: de a
+      // una, a un costado de la piedra (tx: hacia dónde mira); lo despierta si no está en su pausa.
+      { id: 'monumento', name: 'Monumento de datos', x: 330, y: 150, zone: 'ribera', activity: 'monument', attraction: 'monument', single: true, stayMs: [8000, 11000],
+        spots: [{ x: 354, y: 156, tx: 330 }, { x: 306, y: 158, tx: 330 }] },
+      // (v1.19.1) La sombra, corrida al oeste: el monumento ocupa su lugar de antes.
+      { id: 'sombra', name: 'Sombra del sendero', x: 272, y: 168, zone: 'ribera', activity: 'shade', stayMs: [12000, 20000],
         spots: [
-          { x: 300, y: 160, leaves: [[288, 150], [314, 150]] },
-          { x: 250, y: 176, leaves: [[238, 166], [262, 166]] }
+          { x: 272, y: 168, leaves: [[260, 158], [284, 158]] },
+          { x: 234, y: 186, leaves: [[222, 176], [246, 176]] }
         ] },
       { id: 'matas', name: 'Matas de la orilla', x: 240, y: 188, zone: 'ribera', activity: 'sniff', stayMs: [6000, 10000],
         spots: [{ x: 240, y: 188 }, { x: 420, y: 186 }, { x: 90, y: 270 }] }
@@ -111,7 +117,7 @@
     // tierra, la punta del muelle), se camina por `deck` (la tabla, de la playa al agua) y se salta al bote, amarrado en
     // `moor`. El paseo es una vuelta corta por waypoints fijos (route: sale y vuelve al amarre). Las pruebas verifican,
     // con la máscara alfa de cada cuadro de la hoja a la escala del bote, que todo el casco queda sobre el agua.
-    attractions: [{ kind: 'dock', x: 556, y: 256 }],
+    attractions: [{ kind: 'dock', x: 556, y: 256 }, { kind: 'monument', x: 330, y: 150 }],
     boat: {
       board: { x: 578, y: 224 },
       deck: [{ x: 572, y: 229 }, { x: 542, y: 240 }],

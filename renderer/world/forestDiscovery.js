@@ -26,8 +26,9 @@
   const MIN = 60000;
   // Minutos de visita (simulación activa en el bosque).
   const PACING = {
-    firstMs: [1 * MIN, 3 * MIN],     // la primera de todas
-    nextMs: [6 * MIN, 10 * MIN]      // después de cada hallazgo
+    // (v1.19.1) Más seguido: antes 1–3 y 6–10 min.
+    firstMs: [0.5 * MIN, 1.5 * MIN], // la primera de todas
+    nextMs: [3 * MIN, 5 * MIN]       // después de cada hallazgo
   };
   const PLACE = {
     tries: 400,

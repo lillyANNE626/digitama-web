@@ -20,8 +20,9 @@
   // ---- Ritmo (minutos de simulación activa) ----
   const MIN = 60000;
   const PACING = {
-    firstMs: [2 * MIN, 5 * MIN],     // primera anomalía de una granja nueva
-    nextMs: [13 * MIN, 17 * MIN]     // después de cada descubrimiento (~15 min)
+    // (v1.19.1) Más seguido: antes 2–5 y 13–17 min.
+    firstMs: [1 * MIN, 3 * MIN],     // primera anomalía de una granja nueva
+    nextMs: [6 * MIN, 9 * MIN]       // después de cada descubrimiento (~7,5 min)
   };
   // Duraciones de los efectos (ms reales: a cualquier velocidad se leen igual). reveal: fracción en la que el
   // juguete ya se ve (el destello).

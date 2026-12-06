@@ -3,7 +3,7 @@
 //
 //   picnic     rincón de picnic (claro): una manta con dos almohadones y una canasta. Plano: se dibuja en el suelo,
 //              debajo de las mascotas, que se sientan encima.
-//   monument   monumento de datos antiguo (claro): una piedra con marcas. Una mascota se acerca, la toca, las marcas
+//   monument   monumento de datos antiguo (ribera; hasta v1.19 en el claro): una piedra con marcas. Una mascota se acerca, la toca, las marcas
 //              se encienden en cian, suben partículas de datos y suena un acorde; después vuelve al reposo y no se
 //              puede volver a despertar hasta que pase su pausa (COOLDOWN).
 //   dock       muelle (ribera): plano, como la manta, a la escala del bote (BOAT.scale).
@@ -31,7 +31,7 @@
   const SCALE = 0.5;
   const KINDS = {
     dock: { row: 0, ground: true, scale: 0.4 },  // a la escala del bote (ver BOAT): el río es angosto
-    picnic: { row: 1, ground: true },
+    picnic: { row: 1, ground: true, scale: 0.6 }, // (v1.19.1) un poco más grande que el resto (SCALE)
     monument: { row: 2, ground: false },
     boat: { boat: true }                         // no está en map.attractions: sale de map.boat (instances)
   };

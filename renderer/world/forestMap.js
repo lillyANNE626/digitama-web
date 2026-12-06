@@ -27,10 +27,9 @@
       ] }
     },
     links: [],
-    // El pie de la terminal de vuelta (como las de la granja).
+    // El pie de la terminal de vuelta (como las de la granja). (v1.19.1) El monumento se mudó a la ribera.
     obstacles: [
-      { rect: [119, 173, 10, 6], terminal: 'home' }, // = pie de la terminal (x - 5, y - 5, 10, 6)
-      { rect: [186, 150, 24, 10], attraction: 'monument' } // (v1.18) la base del monumento
+      { rect: [119, 173, 10, 6], terminal: 'home' } // = pie de la terminal (x - 5, y - 5, 10, 6)
     ],
 
     // Llegada: junto a la terminal de vuelta (oeste, al pie de la playa del río).
@@ -40,8 +39,9 @@
     // (v1.18) El sendero del este lleva a la ribera (click: ir). arrive: dónde aparece la mascota al volver por acá.
     trails: [{ to: 'riverside', x: 500, y: 208, rect: [488, 186, 24, 42], dir: 'e', arrive: { x: 474, y: 206, zone: 'claro' } }],
     // (v1.18) Atracciones (world/forestAttractions.js): siempre están, no se guardan. x, y: la base del dibujo.
-    // El picnic, sobre la arena al sur del centro; el monumento, en el borde de pasto del norte, cerca del río.
-    attractions: [{ kind: 'picnic', x: 262, y: 246 }, { kind: 'monument', x: 198, y: 160 }],
+    // El picnic, sobre la arena al sur del centro. (v1.19.1) La manta, un poco más grande (forestAttractions: KINDS) y
+    // corrida 4 px al sur; el monumento, a la ribera (world/forestRiverMap.js), que estaba más vacía.
+    attractions: [{ kind: 'picnic', x: 262, y: 250 }],
 
     materials: {
       // Casi todo el claro es arena: tierra (polvo al aterrizar). El margen de pasto queda como pasto.
@@ -66,19 +66,18 @@
         spots: [{ x: 196, y: 238 }, { x: 300, y: 246 }, { x: 392, y: 206 }] },
       { id: 'sendero', name: 'Sendero del este', x: 480, y: 208, zone: 'claro', activity: 'rest', stayMs: [10000, 16000],
         spots: [{ x: 480, y: 208 }, { x: 440, y: 204 }] },
-      // (v1.18) Atracciones. El picnic: sentarse en un almohadón o al borde de la manta (a mirar la canasta). El
-      // monumento: de a una, a un costado de la piedra (tx: hacia dónde mira); lo despierta si no está en su pausa.
-      { id: 'picnic', name: 'Rincón de picnic', x: 262, y: 230, zone: 'claro', activity: 'picnic', stayMs: [12000, 20000],
-        spots: [{ x: 246, y: 226, tx: 268 }, { x: 281, y: 228, tx: 268 }, { x: 262, y: 240, tx: 268 }] },
-      { id: 'monumento', name: 'Monumento de datos', x: 198, y: 160, zone: 'claro', activity: 'monument', attraction: 'monument', single: true, stayMs: [8000, 11000],
-        spots: [{ x: 222, y: 166, tx: 198 }, { x: 176, y: 166, tx: 198 }] }
+      // (v1.18) El picnic: sentarse en un almohadón o al borde de la manta (a mirar la canasta). Los dos almohadones
+      // primero (cushion): ahí se sientan las dos de un picnic de a dos (petBehavior: encuentro 'picnic').
+      { id: 'picnic', name: 'Rincón de picnic', x: 262, y: 233, zone: 'claro', activity: 'picnic', stayMs: [12000, 20000],
+        spots: [{ x: 243, y: 226, tx: 269, cushion: true }, { x: 285, y: 228, tx: 269, cushion: true }, { x: 262, y: 243, tx: 269 }] }
     ],
     flowers: [],
 
     // (v1.18) Dónde puede aparecer una anomalía del bosque: la arena de adentro, lejos de los bordes, de la terminal
     // de vuelta y de la llegada (así una mascota grande también la rodea y la mira de frente).
-    // (v1.18) Sin el monumento (arriba a la izquierda) ni la manta del picnic (abajo): el borde se corrió.
-    anomalyArea: [[214, 176], [262, 156], [330, 138], [374, 150], [404, 172], [428, 186], [416, 200], [382, 200], [330, 214], [300, 216], [262, 198], [222, 210], [184, 214], [190, 186]],
+    // (v1.18) Sin la manta del picnic (abajo): el borde se corrió. (v1.19.1) Sin el monumento, vuelve a llegar un poco
+    // más al noroeste (lejos igual de la terminal y de la llegada).
+    anomalyArea: [[204, 168], [262, 156], [330, 138], [374, 150], [404, 172], [428, 186], [416, 200], [382, 200], [330, 214], [300, 216], [262, 198], [222, 210], [184, 214], [190, 186]],
 
     // (v1.18) Ambiente. Pasto y matas alrededor del claro, y las matitas sueltas sobre su arena (así también pasa algo
     // donde está la mascota): el viento, las mariposas y las luciérnagas salen de acá (world/farmEvents.js y

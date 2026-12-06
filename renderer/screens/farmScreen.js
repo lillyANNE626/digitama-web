@@ -164,6 +164,13 @@
         },
         onSfx: (name, e) => this.activitySfx(name, e), // (v1.7.1) una vez por evento de actividad
         onToy: (t) => this.saveToy(t), // (v1.14) la pelota terminó de rodar: su lugar se guarda
+        // (v1.19.1) Fue a jugar con un juguete que le soltaste: vínculo (con su pausa: PetCore.playBond). Si sube de
+        // nivel, el aviso de siempre. Se guarda con el autosave.
+        onDropPlay: (v) => {
+          const r = window.PetCore.playBond(v.pet);
+          if (r.events.length) this.onStateChange({ [v.pet.id]: r.events });
+          return r.pts;
+        },
         onDiscover: (v, a, now) => this.discover(v, a, now), // (v1.16) empieza la reconstrucción de la anomalía
         // (v1.18) Juguetes del bosque: una burbuja que revienta, las campanitas con el viento (sonido, si se ven).
         onToyEvent: (ev) => this.toyEvent(ev),

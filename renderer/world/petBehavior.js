@@ -52,7 +52,10 @@
       waitMs: 3000,                 // B todavía camina cerca cuando A llega: A la espera hasta esto antes de desistir
       rejectCooldownMs: 45000,      // A, después de un rechazo (la misma pareja ya tiene pairCooldownMs)
       softenChance: 0.5,            // (v1.14) tras un "no" a algo intenso, A propone algo tranquilo (una vez)
-      walkMs: [8000, 20000]         // paseo acompañado aceptado
+      walkMs: [8000, 20000],        // paseo acompañado aceptado
+      // (v1.19.1) Picnic de a dos: aceptado, van juntas a la manta del bosque y se sientan en los almohadones, una
+      // frente a la otra (sólo donde hay una manta con dos lugares libres). Se quedan stayFactor × lo de siempre.
+      picnic: { stayFactor: 1.4 }
     },
     // (v1.13) Saludo al pasar: dos que caminan se cruzan cerca, se saludan y siguen (sin cortar sus rutas).
     greet: { dist: 30, checkMs: 400, pairCooldownMs: 90000, cooldownMs: 25000, pauseMs: 800, pauseChance: 0.6 },
@@ -270,7 +273,7 @@
       weights: { wander: 4, idle: 1.5, rest: 1, express: 1.2, visit: 0.7, company: 0.25, follow: 0.5, social: 1.2 },
       range: 1.2, linkChance: 0.35, restFactor: 1, socialCooldown: 1,
       express: [['look', 'question', 3], ['celebrate', 'question', 1]],
-      kinds: { greet: 3, play: 1, company: 1, walk: 2.5, ball: 1 }, greet: 0.5,
+      kinds: { greet: 3, play: 1, company: 1, walk: 2.5, ball: 1, picnic: 1.2 }, greet: 0.5,
       places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6, pelota: 0.9, peluche: 0.9, molinillo: 1.5, muneco: 0.7, canasta: 1.2, terminal: 1.5,
         picnic: 0.8, monumento: 1.8, luciernagas: 1.6, patito: 1, burbujas: 1.6, xilofono: 1.4, almohadon: 0.6, bote: 1.1 }, far: true, company: false, wonder: 1.4
     },
@@ -279,7 +282,7 @@
       weights: { wander: 2.5, idle: 2, rest: 1, express: 1, visit: 0.45, company: 0.9, follow: 0.9, social: 3.5 },
       range: 1, linkChance: 0.2, restFactor: 1, socialCooldown: 0.6,
       express: [['pet', 'love', 2], ['celebrate', 'love', 1]],
-      kinds: { greet: 3, play: 2, company: 2, walk: 2, ball: 2 }, greet: 0.85,
+      kinds: { greet: 3, play: 2, company: 2, walk: 2, ball: 2, picnic: 2.5 }, greet: 0.85,
       places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9, pelota: 1.2, peluche: 1.3, molinillo: 0.8, muneco: 0.8, canasta: 1, terminal: 1,
         picnic: 1.6, monumento: 1, luciernagas: 1, patito: 1.2, burbujas: 1.2, xilofono: 1.4, almohadon: 1, bote: 1 }, far: false, company: true, wonder: 1
     },
@@ -288,7 +291,7 @@
       weights: { wander: 2.2, idle: 3, rest: 2.2, express: 0.5, visit: 0.35, company: 1.1, follow: 0.2, social: 1.2 },
       range: 0.85, linkChance: 0.1, restFactor: 1.15, socialCooldown: 1,
       express: [['pet', 'love', 1], ['look', 'dots', 1]],
-      kinds: { greet: 2, play: 0.5, company: 3, walk: 0.6, ball: 0.4 }, greet: 0.35,
+      kinds: { greet: 2, play: 0.5, company: 3, walk: 0.6, ball: 0.4, picnic: 2 }, greet: 0.35,
       places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8, pelota: 0.5, peluche: 1.6, molinillo: 1.3, muneco: 0.5, canasta: 1.3, terminal: 0.7,
         picnic: 1.5, monumento: 0.7, luciernagas: 0.9, patito: 0.8, burbujas: 0.7, xilofono: 0.7, almohadon: 1.8, bote: 1.2 }, far: false, company: false, wonder: 0.6
     },
@@ -297,15 +300,16 @@
       weights: { wander: 3, idle: 2, rest: 0.5, express: 1.4, visit: 0.5, company: 0.2, follow: 0.7, social: 2 },
       range: 1, linkChance: 0.2, restFactor: 0.8, socialCooldown: 0.8,
       express: [['play', 'note', 2], ['celebrate', 'note', 2]],
-      kinds: { greet: 1.5, play: 3, company: 0.5, walk: 2, ball: 3 }, greet: 0.6,
+      kinds: { greet: 1.5, play: 3, company: 0.5, walk: 2, ball: 3, picnic: 1.5 }, greet: 0.6,
       places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5, pelota: 2.2, peluche: 0.6, molinillo: 0.7, muneco: 1.6, canasta: 0.6, terminal: 0.9,
         picnic: 1, monumento: 1.2, luciernagas: 1.6, patito: 1.8, burbujas: 2, xilofono: 1.5, almohadon: 0.5, bote: 1.3 }, far: false, company: false, wonder: 1.1
     }
   };
-  const KIND_ICON = { greet: 'love', play: 'note', company: 'love', walk: 'question', ball: 'note' };
-  const KIND_ANIM = { greet: 'pet', play: 'play', company: null, walk: null, ball: null };
+  const KIND_ICON = { greet: 'love', play: 'note', company: 'love', walk: 'question', ball: 'note', picnic: 'love' };
+  const KIND_ANIM = { greet: 'pet', play: 'play', company: null, walk: null, ball: null, picnic: null };
   // (v1.14) 'ball': jugar a pasarse la pelota de la granja (sólo si la pelota está libre y hay un tiro posible).
-  const KINDS = ['greet', 'play', 'company', 'walk', 'ball'];
+  // (v1.19.1) 'picnic': ir juntas a la manta del picnic (sólo donde hay una, con dos lugares libres: picnicPlan).
+  const KINDS = ['greet', 'play', 'company', 'walk', 'ball', 'picnic'];
 
   const traitOf = (v) => PERSONALITIES[v.pet.personality] || PERSONALITIES.curioso;
   // Quieta: idle, o el walk detenido en sheets que sólo tienen sprites de mapa (sheets viejos de DS).
@@ -343,10 +347,10 @@
       follows: { started: 0, together: 0, ended: {} },
       contagion: { triggered: 0, approaches: 0 },
       toys: { kicks: 0, ballWatch: 0, games: 0, gameKicks: 0, sessions: 0, attacks: 0, light: 0, heavy: 0, soft: 0, watchers: 0, tries: 0, plush: 0, pinwheel: 0, pinwheelTouch: 0, // (v1.14)
-        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0, // (v1.15)
+        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0, dropPlays: 0, dropBond: 0, // (v1.15; v1.19.1 vínculo al llegar)
         duck: 0, bubbles: 0, pops: 0, xylophone: 0, notes: 0, cushion: 0, chimes: 0 }, // (v1.18)
       discovery: { noticed: 0, declined: 0, investigations: 0, arrived: 0, commits: 0, failed: 0, companions: 0, uses: 0 }, // (v1.16)
-      attractions: { picnic: 0, monument: 0, monumentWatch: 0, fireflies: 0, firefliesDay: 0, riverWatch: 0, boat: 0, boatWatch: 0 } // (v1.18)
+      attractions: { picnic: 0, picnicPairs: 0, monument: 0, monumentWatch: 0, fireflies: 0, firefliesDay: 0, riverWatch: 0, boat: 0, boatWatch: 0 } // (v1.18)
     });
     const greetAt = new Map(); // "p1|p2" → último saludo (o intento) al cruzarse
     let nextGreetCheck = 0;
@@ -400,7 +404,8 @@
           play: b(1 + 0.3 * lively - 0.5 * tired - 0.3 * peckish - 0.3 * woke),
           company: b(1 + 0.3 * tired),
           walk: b(1 + 0.2 * lively - 0.4 * tired - 0.3 * peckish),
-          ball: b(1 + 0.3 * lively - 0.5 * tired - 0.3 * peckish - 0.3 * woke) // (v1.14) como jugar
+          ball: b(1 + 0.3 * lively - 0.5 * tired - 0.3 * peckish - 0.3 * woke), // (v1.14) como jugar
+          picnic: b(1 + 0.2 * glad + 0.2 * peckish + 0.15 * tired) // (v1.19.1) con hambre o cansada, un picnic tienta
         }
       };
     }
@@ -413,7 +418,39 @@
     function chooseKind(a, b, now) {
       // (v1.14) Pasarse la pelota sólo si la pelota existe y está libre (quieta, sin nadie usándola ni agarrada).
       const ball = toyOf('ball'), ballFree = !!(ball && !ball.roll && !ball.moving && !ball.back && !ballInGame() && !toyInUse('ball', allViews));
-      return pickWeighted(KINDS.map((k) => [k, k === 'ball' && !ballFree ? 0 : Math.sqrt(kindPref(a, k, now) * kindPref(b, k, now))]));
+      // (v1.19.1) El picnic de a dos, sólo si hay una manta con dos lugares libres (sin calcular caminos todavía).
+      const picnicFree = picnicSlots(a, b).length >= 2;
+      return pickWeighted(KINDS.map((k) => [k, (k === 'ball' && !ballFree) || (k === 'picnic' && !picnicFree) ? 0 : Math.sqrt(kindPref(a, k, now) * kindPref(b, k, now))]));
+    }
+    // (v1.19.1) Picnic de a dos: la manta de este mapa (o null) y sus lugares libres para a y b (los almohadones
+    // primero). Ninguna de las dos puede estar ya sentada ahí: sería invitar a donde ya está.
+    const picnicPoi = () => pois.find((p) => p.activity === 'picnic') || null;
+    function picnicSlots(a, b) {
+      const poi = picnicPoi();
+      if (!poi) return [];
+      const others = allViews.filter((o) => o !== a && o !== b);
+      if ([a, b].some((v) => v.behavior && v.behavior.visit && v.behavior.visit.poi === poi)) return [];
+      return spotsOf(poi).filter((s) => !spotTaken(s, poi, a, others)).sort((p, q) => (q.cushion ? 1 : 0) - (p.cushion ? 1 : 0));
+    }
+    // Un lugar para cada una (los dos almohadones si se puede; si no, el par más corto de caminar). Devuelve
+    // { pa, pb } (planes de visita) o null.
+    function picnicPlan(a, b) {
+      const poi = picnicPoi(), slots = picnicSlots(a, b), reach = CONFIG.visit.reach;
+      const go = (v, slot) => {
+        const spot = { x: slot.x, y: slot.y, zone: poi.zone }, path = route(v.agent, spot);
+        return path && path.length && segLen(path, v.agent) <= reach ? { poi, slot, spot, path, len: segLen(path, v.agent) } : null;
+      };
+      let best = null;
+      for (let i = 0; i < slots.length; i++) for (let j = 0; j < slots.length; j++) {
+        if (i === j) continue;
+        const cush = (slots[i].cushion ? 1 : 0) + (slots[j].cushion ? 1 : 0);
+        if (best && cush < best.cush) continue;
+        const pa = go(a, slots[i]), pb = pa && go(b, slots[j]);
+        if (!pb) continue;
+        const len = pa.len + pb.len;
+        if (!best || cush > best.cush || len < best.len) best = { pa, pb, cush, len };
+      }
+      return best && { pa: best.pa, pb: best.pb };
     }
     // Probabilidad de que B acepte una invitación: su gusto por la actividad (relativo a lo que más le
     // gusta), su temperamento, lo que está haciendo y la compatibilidad con A. Siempre entre 0,08 y 0,95.
@@ -762,7 +799,7 @@
       const st = state(v, now);
       st.mode = 'visit';
       st.lookAt = null;
-      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, inspect: plan.inspect || null, company: plan.company || null, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
+      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, inspect: plan.inspect || null, company: plan.company || null, together: plan.together || null, dropped: !!plan.dropped, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
       stats.visits.started++;
       v.agent.path = plan.path;
       v.walking = true;
@@ -933,11 +970,14 @@
         return companyStay(v, state(v, now).visit.company.target, now, state(v, now).visit.slot);
       }
       const st = state(v, now), poi = st.visit.poi, slot = st.visit.slot || poi, variant = st.visit.variant, manual = st.visit.manual, act0 = ACTIVITY[poi.activity] || ACTIVITY.watch;
-      const stay = span(poi.stayMs) * (poi.activity === 'rest' || poi.activity === 'mat' || poi.activity === 'picnic' || poi.activity === 'cushion' ? traitOf(v).restFactor : 1);
+      const together = st.visit.together || null; // (v1.19.1) picnic de a dos: con quién vino
+      const dropped = !!st.visit.dropped; // (v1.19.1) vino a jugar con un juguete que le soltó el jugador
+      const stay = span(poi.stayMs) * (poi.activity === 'rest' || poi.activity === 'mat' || poi.activity === 'picnic' || poi.activity === 'cushion' ? traitOf(v).restFactor : 1)
+        * (together ? CONFIG.social.picnic.stayFactor : 1);
       st.visit = null;      // (llegó: no cuenta como cancelada)
       settle(v, now, stay); // queda quieta; se vuelve a anotar como estadía
       st.mode = 'visit';
-      st.visit = { poi, slot, phase: 'stay', until: now + stay }; // sigue nombrando su punto: ocupado mientras dure
+      st.visit = { poi, slot, phase: 'stay', until: now + stay, together }; // sigue nombrando su punto: ocupado mientras dure
       stats.visits.arrived++;
       stats.visits.byPoi[poi.id] = (stats.visits.byPoi[poi.id] || 0) + 1;
       const dir = facingOf(v);
@@ -951,6 +991,14 @@
       const curious = { monument: () => (st.visit.script && st.visit.script.kind === 'monument' ? { x: poi.x, y: poi.y - 10 } : null), bubbles: () => toyOf('bubbleMachine'), xylophone: () => toyOf('xylophone'), anomaly: () => anomaly && { x: anomaly.x, y: anomaly.y }, pinwheel: () => toyOf('pinwheel'), basket: () => toyOf('basket'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
       const at = curious[poi.activity] && curious[poi.activity]();
       if (at && !manual) contagion(v, at, allViews, now);
+      // (v1.19.1) Juguete soltado: la granja le da vínculo (una vez, al llegar; con su pausa) y, si sumó, un corazón
+      // después del ícono de la actividad.
+      if (dropped && opts.onDropPlay) {
+        stats.toys.dropPlays = (stats.toys.dropPlays || 0) + 1;
+        let pts = 0;
+        try { pts = opts.onDropPlay(v, poi, now) || 0; } catch (e) { console.warn('[petBehavior] onDropPlay', e); }
+        if (pts > 0) { stats.toys.dropBond = (stats.toys.dropBond || 0) + pts; react(v, 'love', now, CONFIG.reactionMs + 200); }
+      }
     }
 
     // ---- Actividades (v1.7) ----
@@ -1323,8 +1371,10 @@
     function picnicScript(v, now, sc, poi, slot, fin, done) {
       const A = CONFIG.activity.anticipateMs, p = v.pet.personality, tx = slot.tx != null ? slot.tx : poi.x;
       const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      // (v1.19.1) De a dos: contentas de estar juntas (el corazón, sea cual sea el rasgo).
+      const together = !!(state(v, now).visit && state(v, now).visit.together);
       faceToward(v, tx);
-      step(A + 400, (t) => react(v, p === 'sociable' ? 'love' : p === 'tranquilo' ? 'dots' : 'note', t));
+      step(A + 400, (t) => react(v, together || p === 'sociable' ? 'love' : p === 'tranquilo' ? 'dots' : 'note', t));
       if (p !== 'tranquilo' || rnd() < 0.4) step(A + 2600, (t) => { faceToward(v, tx); act(v, 'pet', 1, t); });
       fin(A + 5200);
       stats.attractions.picnic++;
@@ -1649,6 +1699,22 @@
     function accept(enc, now) {
       const { a, b } = enc;
       stats.invites.accepted++;
+      if (enc.kind === 'picnic') {
+        // (v1.19.1) Van juntas a la manta: cada una a su lugar (los almohadones, frente a frente). Como el paseo, el
+        // encuentro termina acá (cuenta como completo) y lo demás son dos visitas que se nombran (together).
+        const plan = picnicPlan(a, b);
+        if (plan) {
+          const sb = state(b, now);
+          sb.invitedBy = null; sb.encounter = enc; enc.phase = 'meet';
+          react(b, 'love', now);
+          finish(enc, now, true);
+          startVisit(a, Object.assign(plan.pa, { together: b.pet.id }), now);
+          startVisit(b, Object.assign(plan.pb, { together: a.pet.id }), now);
+          stats.attractions.picnicPairs++;
+          return;
+        }
+        enc.kind = 'company'; // la manta se llenó o no hay camino: se hacen compañía ahí mismo
+      }
       if (enc.kind === 'ball') {
         const plan = gamePlan(a, b);
         if (plan) { react(b, 'note', now); return startGame(enc, now, plan); }
@@ -2329,6 +2395,7 @@
           const plan = planVisit(v, views, now, DROP_POI[t.kind], D.useReach);
           if (plan) {
             settle(v, now); // cambia su destino: lo que hacía (paseo, descanso) se corta
+            plan.dropped = true; // (v1.19.1) al llegar a jugar, la granja le da vínculo (opts.onDropPlay)
             startVisit(v, plan, now);
             stats.toys.dropUse++; out.use++; shown++;
             continue;
