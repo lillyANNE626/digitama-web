@@ -11,9 +11,15 @@
 //   highest: 'Rookie' | … | null,     etapa más alta registrada (null: ninguna todavía, ej. sólo huevos)
 //   unlocked: ['data_forest', …],      destinos desbloqueados, en el orden de MILESTONES
 //   shown: ['data_forest', …],         terminales que ya se materializaron en la granja (el efecto sale una vez)
-//   travel: null | { pet, area, section, x, y, zone }   la mascota que está de visita y dónde (v1.17, ver farmScreen)
-//     section (v1.18): la sección del destino en la que está (el Bosque de Datos tiene dos: el claro y la ribera; sin
-//     section, la primera). Moverse entre secciones sólo cambia esto y el lugar: el destino es el mismo.
+//   away: { [petId]: { pet, area, section?, x?, y?, zone?, auto?, until?, homeward? } }   (v1.19, Free Spirits)
+//     Dónde está de verdad cada mascota que no está en casa (sin registro: en casa, en pet.farmX/Y). Reemplaza a
+//     `travel` (v1.17–v1.18: una sola visitante), que se migra al cargar. section (v1.18): la sección del destino (el
+//     Bosque de Datos tiene dos: el claro y la ribera; sin section, la primera). x/y/zone: su lugar allá (sin ellos,
+//     la llegada). auto: salió sola (world/excursions.js), y until es cuándo (reloj de trips) quiere volver; homeward:
+//     ya va camino a casa. Lo que se ve en pantalla (la cámara) no está acá: mirar un lugar no mueve a nadie.
+//   trips: { clock, rest: { [petId]: ms }, quiet?, inv }   (v1.19) el reloj de las excursiones (corre con la app
+//     abierta), desde cuándo cada una puede volver a salir sola (rest) y cualquiera (quiet); inv: la investigación de
+//     una anomalía fuera de cámara.
 // }
 //
 // Migración (partidas sin `horizons`): la etapa de cada mascota actual y, como único historial confiable, una
@@ -71,19 +77,41 @@
     // Lo desbloqueado nunca se pierde; y la etapa registrada siempre cubre lo desbloqueado (y al revés).
     for (const a of unlocked) { const m = MILESTONES.find((x) => x.area === a); highest = highest ? higher(highest, m.stage) : m.stage; }
     const all = sortAreas([...new Set(unlocked.concat(areasFor(highest)))]);
-    const out = { highest, unlocked: all, shown: sortAreas([...new Set(shown)].filter((a) => all.includes(a))), travel: null };
-    const t = src && src.travel;
-    if (t && typeof t === 'object' && typeof t.pet === 'string' && AREAS[t.area] && AREAS[t.area].playable && all.includes(t.area)) {
-      out.travel = { pet: t.pet, area: t.area };
-      if (sectionsOf(t.area).includes(t.section) && t.section !== sectionsOf(t.area)[0]) out.travel.section = t.section; // (v1.18)
-      if (Number.isFinite(t.x) && Number.isFinite(t.y)) { out.travel.x = t.x; out.travel.y = t.y; if (typeof t.zone === 'string') out.travel.zone = t.zone; }
-    }
+    const out = { highest, unlocked: all, shown: sortAreas([...new Set(shown)].filter((a) => all.includes(a))), away: {}, trips: normalizeTrips(src && src.trips) };
+    // (v1.19) Dónde está cada una. Lo inválido se descarta (esa mascota queda en casa, en su lugar de siempre).
+    const add = (t, id) => {
+      const pet = typeof id === 'string' ? id : t && t.pet;
+      if (!t || typeof t !== 'object' || typeof pet !== 'string' || out.away[pet] || !AREAS[t.area] || !AREAS[t.area].playable || !all.includes(t.area)) return;
+      const r = { pet, area: t.area };
+      if (sectionsOf(t.area).includes(t.section) && t.section !== sectionsOf(t.area)[0]) r.section = t.section; // (v1.18)
+      if (Number.isFinite(t.x) && Number.isFinite(t.y)) { r.x = t.x; r.y = t.y; if (typeof t.zone === 'string') r.zone = t.zone; }
+      if (t.auto === true) { r.auto = true; if (Number.isFinite(t.until)) r.until = t.until; }
+      if (t.homeward === true) r.homeward = true;
+      out.away[pet] = r;
+    };
+    const aw = src && src.away;
+    if (aw && typeof aw === 'object' && !Array.isArray(aw)) for (const [id, t] of Object.entries(aw)) add(t, id);
+    add(src && src.travel); // (v1.17–v1.18) la visitante de antes: sigue de visita, donde estaba
+    return out;
+  }
+  // (v1.19) El reloj de las excursiones y sus pausas (world/excursions.js). Números inválidos: se descartan.
+  function normalizeTrips(raw) {
+    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const rest = {};
+    if (src.rest && typeof src.rest === 'object' && !Array.isArray(src.rest)) for (const [id, ms] of Object.entries(src.rest)) if (Number.isFinite(ms) && ms >= 0) rest[id] = ms;
+    const i = src.inv;
+    const inv = i && typeof i === 'object' && typeof i.pet === 'string' && typeof i.key === 'string' && Number.isFinite(i.at) ? { pet: i.pet, key: i.key, at: i.at } : null;
+    const out = { clock: Number.isFinite(src.clock) && src.clock >= 0 ? src.clock : 0, rest, inv };
+    if (Number.isFinite(src.quiet) && src.quiet >= 0) out.quiet = src.quiet;
     return out;
   }
 
   function ensure(farm) {
     if (!farm.horizons || typeof farm.horizons !== 'object') farm.horizons = normalize(null, farm);
-    return farm.horizons;
+    const h = farm.horizons;
+    if (!h.away || typeof h.away !== 'object' || Array.isArray(h.away)) h.away = {}; // (v1.19) una granja armada a mano
+    if (!h.trips || typeof h.trips !== 'object') h.trips = normalizeTrips(null);
+    return h;
   }
 
   // Registra la etapa de las mascotas actuales. Devuelve los destinos recién desbloqueados ([] casi siempre):
@@ -111,16 +139,16 @@
   // ---- Secciones de un destino (v1.18) ----
   // Todas se desbloquean juntas con el destino. Se llega siempre a la primera (la de la terminal de vuelta).
   const sectionsOf = (area) => (AREAS[area] && AREAS[area].sections) || [];
-  function sectionOf(farm) {
-    const t = travel(farm);
-    if (!t) return null;
-    return sectionsOf(t.area).includes(t.section) ? t.section : (sectionsOf(t.area)[0] || null);
-  }
-  // Cambia la sección de la visita en curso. pos: dónde aparece la mascota en la nueva ({ x, y, zone }); sin pos,
-  // en la llegada de la sección. Devuelve si cambió.
-  function moveSection(farm, section, pos) {
-    const t = travel(farm);
-    if (!t || !sectionsOf(t.area).includes(section) || sectionOf(farm) === section) return false;
+  const ALL_SECTIONS = () => Object.values(AREAS).flatMap((a) => a.sections || []);
+  const secOf = (t) => (t ? (sectionsOf(t.area).includes(t.section) ? t.section : (sectionsOf(t.area)[0] || null)) : null);
+  // La sección en la que está una mascota de visita (null: en casa). (Sin petId: la primera de visita, como antes.)
+  function sectionOf(farm, petId) { return secOf(petId == null ? travel(farm) : awayOf(farm, petId)); }
+  // Cambia de sección a una mascota de visita. pos: dónde aparece en la nueva ({ x, y, zone }); sin pos, en la llegada
+  // de la sección. Devuelve si cambió. (Compatibilidad: moveSection(farm, section, pos) mueve a la primera de visita.)
+  function moveSection(farm, petId, section, pos) {
+    if (ALL_SECTIONS().includes(petId) && (section == null || typeof section === 'object')) { pos = section; section = petId; petId = travellerId(farm); }
+    const t = awayOf(farm, petId);
+    if (!t || !sectionsOf(t.area).includes(section) || secOf(t) === section) return false;
     for (const k of ['x', 'y', 'zone']) delete t[k];
     if (section === sectionsOf(t.area)[0]) delete t.section; else t.section = section;
     if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) { t.x = pos.x; t.y = pos.y; if (typeof pos.zone === 'string') t.zone = pos.zone; }
@@ -136,36 +164,55 @@
     if (pet.sleeping) return 'sleeping';
     return null;
   }
-  function startTravel(farm, petId, area) {
+  // (v1.19) Varias pueden estar de visita a la vez, cada una con su registro. opts: { auto, until } si sale sola
+  // (world/excursions.js). Una que ya está de visita no vuelve a salir: why 'away'.
+  function startTravel(farm, petId, area, opts) {
     const h = ensure(farm), pet = (farm.pets || []).find((p) => p.id === petId);
     if (!playable(area) || !h.unlocked.includes(area)) return { ok: false, why: 'area' };
     const why = cannotTravel(pet);
     if (why) return { ok: false, why };
-    h.travel = { pet: petId, area };
+    if (h.away[petId]) return { ok: false, why: 'away' };
+    const r = { pet: petId, area };
+    if (opts && opts.auto) { r.auto = true; if (Number.isFinite(opts.until)) r.until = opts.until; }
+    h.away[petId] = r;
     return { ok: true };
   }
-  function endTravel(farm) {
-    const h = ensure(farm);
-    if (!h.travel) return false;
-    h.travel = null;
+  // Vuelve a casa (su lugar de casa lo pone quien la trae). Sin petId: la primera de visita (como antes).
+  function endTravel(farm, petId) {
+    const h = ensure(farm), id = petId == null ? travellerId(farm) : petId;
+    if (id == null || !h.away[id]) return false;
+    delete h.away[id];
     return true;
   }
-  // La visita sigue siendo válida (la mascota existe, no murió ni volvió a ser huevo, y el destino sigue). Si no,
+  // Cada visita sigue siendo válida (la mascota existe, no murió ni volvió a ser huevo, y el destino sigue). Si no,
   // vuelve a casa sola. Dormirse durante la visita no la corta (duerme allá). Devuelve si cambió algo.
   function checkTravel(farm) {
-    const h = ensure(farm), t = h.travel;
-    if (!t) return false;
-    const pet = (farm.pets || []).find((p) => p.id === t.pet);
-    const why = cannotTravel(pet);
-    if (!pet || (why && why !== 'sleeping') || !playable(t.area) || !h.unlocked.includes(t.area)) { h.travel = null; return true; }
-    return false;
+    const h = ensure(farm);
+    let changed = false;
+    for (const [id, t] of Object.entries(h.away)) {
+      const pet = (farm.pets || []).find((p) => p.id === id);
+      const why = cannotTravel(pet);
+      if (!pet || (why && why !== 'sleeping') || !playable(t.area) || !h.unlocked.includes(t.area)) { delete h.away[id]; changed = true; }
+    }
+    return changed;
   }
-  const travel = (farm) => (farm && farm.horizons && farm.horizons.travel) || null;
+  const awayMap = (farm) => (farm && farm.horizons && farm.horizons.away) || {};
+  const awayOf = (farm, petId) => awayMap(farm)[petId] || null;
+  const awayIds = (farm) => Object.keys(awayMap(farm));
+  // (Compatibilidad v1.17–v1.18) travel(farm): la primera de visita; travel(farm, petId): la visita de esa.
+  function travel(farm, petId) {
+    if (petId != null) return awayOf(farm, petId);
+    const ids = awayIds(farm);
+    return ids.length ? awayMap(farm)[ids[0]] : null;
+  }
   const travellerId = (farm) => { const t = travel(farm); return t ? t.pet : null; };
+  // Dónde está de verdad: { area: 'home' } o { area, section }.
+  function placeOf(farm, petId) { const t = awayOf(farm, petId); return t ? { area: t.area, section: secOf(t) } : { area: 'home', section: null }; }
 
   window.Horizons = {
     STAGES, MILESTONES, AREAS, AREA_IDS, rank, stageOf, highestOf, areasFor,
-    normalize, ensure, record, unlocked, playable, pendingShow, markShown,
-    cannotTravel, startTravel, endTravel, checkTravel, travel, travellerId, sectionsOf, sectionOf, moveSection
+    normalize, normalizeTrips, ensure, record, unlocked, playable, pendingShow, markShown,
+    cannotTravel, startTravel, endTravel, checkTravel, travel, travellerId, sectionsOf, sectionOf, moveSection,
+    awayOf, awayIds, placeOf
   };
 })();

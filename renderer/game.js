@@ -79,8 +79,16 @@
     // (v1.16) Descubrimientos: el reloj de simulación activa avanza con el mismo timer y la misma velocidad que
     // PetCore (con la app cerrada o en pausa, no). La granja hace aparecer la anomalía cuando toca (onStateChange).
     if (window.FarmDiscovery) window.FarmDiscovery.advance(farm, TICK_SECONDS * 1000 * sim.speed);
-    // (v1.18) El reloj del Bosque de Datos: sólo mientras una mascota está de visita allá.
+    // (v1.18) El reloj del Bosque de Datos: sólo mientras una mascota está de visita allá. (v1.19) Alguna, de verdad
+    // (no lo que muestra la cámara); con dos, avanza igual.
     if (window.ForestDiscovery) window.ForestDiscovery.tick(farm, TICK_SECONDS * 1000 * sim.speed);
+    // (v1.19) Excursiones (world/excursions.js): las que quieren salir, volver o seguir por el sendero. Si se ven, la
+    // granja las hace caminar a la salida; si no, pasa ya (fuera de cámara, donde también se investiga la anomalía del
+    // bosque). Con la granja tapada por el detalle, todo es fuera de cámara.
+    if (window.Excursions) {
+      const fsx = window.farmScreen, shown = fsx && fsx.isActive && fsx.isActive() ? fsx : null;
+      if (window.Excursions.run(farm, TICK_SECONDS * 1000 * sim.speed, { screen: shown }).changed) GS.saveFarm();
+    }
     // (v1.12) Acciones visuales de mascotas que ya no están (quitadas, Jogress): fuera del registro.
     if (window.SharedActions) window.SharedActions.prune(farm.pets.map((p) => p.id));
     for (const [id, events] of Object.entries(byPet)) console.log(`[pet ${id}]`, events.join(', '));

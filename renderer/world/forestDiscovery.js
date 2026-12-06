@@ -6,8 +6,10 @@
 // (petBehavior: ANOMALY_POI). Al reconstruirse, el objeto no queda en el bosque: va a la canasta de casa
 // (farm.props[kind] = { state: 'stored' }) y desde ahí se saca como cualquier juguete.
 //
-//   · Reloj: farm.forest.simMs avanza sólo durante una visita al bosque (tick(), desde game.js, con el mismo
-//     timer y la misma velocidad que PetCore). En casa, con la app cerrada o en pausa, no corre.
+//   · Reloj: farm.forest.simMs avanza sólo mientras haya al menos una mascota en el bosque (tick(), desde game.js,
+//     con el mismo timer y la misma velocidad que PetCore). (v1.19) Depende de dónde están las mascotas, no de lo que
+//     muestra la cámara: mirar el bosque vacío no lo adelanta, mirar la granja no lo frena, y dos visitantes no lo
+//     aceleran (avanza una vez por tick). Con la app cerrada o en pausa, no corre.
 //   · Una anomalía por lugar: la de la granja (farm.discovery) y la del bosque (farm.forest) son independientes.
 //     Un objeto es de un solo lugar: lo que está en POOL no lo ofrece la granja (FarmDiscovery lo excluye).
 //   · Sin duplicados: cada objeto se encuentra una vez (undiscovered → stored); commit confirma una sola vez.
@@ -70,10 +72,15 @@
     return out;
   }
 
-  // ¿Hay alguien de visita en el bosque ahora?
-  function visiting(farm) {
-    const t = window.Horizons && window.Horizons.travel(farm);
-    return !!(t && t.area === 'data_forest');
+  // ¿Hay alguien de visita en el bosque ahora? (v1.19) Cualquiera, en cualquier sección.
+  function visiting(farm) { return occupied(farm).length > 0; }
+  // (v1.19) Las secciones con alguien adentro (sin repetir, en el orden de SECTIONS).
+  function occupied(farm) {
+    const H = window.Horizons;
+    if (!H || !farm) return [];
+    const here = new Set(H.awayIds(farm).filter((id) => { const t = H.awayOf(farm, id); return t && t.area === 'data_forest' && (farm.pets || []).some((p) => p.id === id); })
+      .map((id) => H.sectionOf(farm, id)));
+    return SECTIONS().filter((s) => here.has(s));
   }
   // El tick de game.js: el reloj sólo avanza de visita. Devuelve si avanzó.
   function tick(farm, ms) {
@@ -143,10 +150,23 @@
   }
   // { found, total }
   function counts(props) { return { found: POOL.length - left(props).length, total: POOL.length }; }
+  // (v1.19) Hace aparecer la anomalía que toca en una sección (la que sea con alguien adentro: la granja la elige). La
+  // usa también lo que pasa fuera de cámara (world/excursions.js), sin cerebro: ctx { map, nav, reachable? }.
+  // Devuelve la anomalía nueva o null (sin lugar ahora: queda vencida y se reintenta).
+  function spawn(farm, section, ctx, rnd) {
+    const f = ensure(farm);
+    if (!due(farm)) return null;
+    const kind = pickKind(farm.props, rnd), p = kind && placeAnomaly(ctx, rnd);
+    if (!p) return null;
+    f.anomaly = { kind, x: p.x, y: p.y, section };
+    f.nextAt = null;
+    return f.anomaly;
+  }
+  const keyOf = (a) => (a ? `${a.kind}@${a.x},${a.y}` : null);
 
   window.ForestDiscovery = {
     PACING, PLACE, get POOL() { return POOL.slice(); },
     register, unregister, isForestKind, stateOf, ensure, normalize, visiting, tick, schedule, due, pickKind, fits, placeAnomaly, commit, counts,
-    sectionOfAnomaly
+    sectionOfAnomaly, occupied, spawn, keyOf
   };
 })();

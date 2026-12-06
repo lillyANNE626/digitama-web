@@ -204,6 +204,9 @@
       // estaba libre, cuánto mira el río antes de seguir (watchMs). afterMs: un respiro en la playa al bajar.
       boat: { cheerMs: 3500, lookMs: 13000, cheer2Ms: 23000, watchMs: 5000, afterMs: 600 }
     },
+    // (v1.19) Salir por una terminal o un sendero: la toca a touchMs (desde que llega) y se va a leaveMs; stayMs: lo que
+    // dura la estadía si no se pudo ir (sigue con lo suyo).
+    gate: { touchMs: 700, leaveMs: 1500, stayMs: 3200 },
     // (v1.8) Reacción a un microevento (world/farmEvents.js): sólo las libres (quietas, sin encuentro,
     // visita ni animación), cerca, con probabilidad según el rasgo y con cooldown propio.
     wonder: {
@@ -235,7 +238,8 @@
     pinwheel: { icon: 'question', anim: null, look: false }, // (v1.14) molinillo
     basket: { icon: 'question', anim: null, look: false },  // (v1.15) mirar adentro de la canasta
     anomaly: { icon: 'question', anim: null, look: false }, // (v1.16) investigar una anomalía de datos
-    terminal: { icon: 'question', anim: null, look: false }, // (v1.17) mirar una terminal digital (nunca viaja sola)
+    terminal: { icon: 'question', anim: null, look: false }, // (v1.17) mirar una terminal digital (mirarla no es viajar)
+    gate: { icon: 'star', anim: null, look: false },     // (v1.19) salir por una terminal o un sendero (sólo si se lo pide)
     picnic: { icon: 'love', anim: null, look: false },    // (v1.18) sentarse en el picnic del claro
     monument: { icon: 'question', anim: null, look: false }, // (v1.18) despertar el monumento de datos
     fireflies: { icon: 'dots', anim: null, look: false }, // (v1.18) el claro de luciérnagas (de noche, mirarlas)
@@ -735,6 +739,7 @@
         // (v1.18) Una atracción en su pausa (el monumento recién despertado) no se elige; el claro de luciérnagas
         // tira más de noche y menos de día.
         if (p.attraction && !only && !attractionReady(p.attraction)) return [p, 0];
+        if (p.gate && !only) return [p, 0]; // (v1.19) por una salida sólo se va a propósito (forceGate)
         if (p.night) { const F = CONFIG.attraction.fireflies; w *= nightNow() >= F.minNight ? F.nightBoost : F.dayFactor; }
         if (others.some((o) => near(p, o))) w *= t.company ? 2.5 : 0.4;
         return [p, w];
@@ -1110,6 +1115,19 @@
       if (poi.activity === 'monument') return monumentScript(v, now, sc, poi, slot, fin, done);
       if (poi.activity === 'fireflies') return firefliesScript(v, now, sc, poi, slot, fin, done);
       if (poi.activity === 'boat') return boatScript(v, now, sc, poi, slot, done);
+      if (poi.activity === 'gate') {
+        // (v1.19) Salir: llega a la terminal (o al pie del sendero), la mira, la toca y se va: la granja hace el viaje
+        // (opts.onGate: el efecto digital y el cambio de lugar). Si no se pudo (onGate devuelve false), sigue acá.
+        const C = CONFIG.gate, tx = slot.tx != null ? slot.tx : poi.x;
+        faceToward(v, tx);
+        step(C.touchMs, (t) => { faceToward(v, tx); if (poi.gate.kind === 'terminal') act(v, 'pet', 1, t); });
+        step(C.leaveMs, (t) => {
+          let went = false;
+          try { went = !!(opts.onGate && opts.onGate(v, poi.gate, t)); } catch (e) { console.warn('[petBehavior] onGate', e); }
+          if (!went) finale(v, sc, t + 300);
+        });
+        return done('gate');
+      }
       if (poi.activity === 'terminal') {
         // (v1.17) Se acerca a una terminal, la mira con curiosidad, la toca y sigue. Mirar no es viajar: el viaje
         // sólo lo empieza el jugador (screens/farmScreen.js).
@@ -2099,9 +2117,23 @@
       rebuildPois();
     }
     // (v1.17) Terminales digitales (world/worldTerminals.js): un lugar por terminal ya materializada, para mirarla.
-    let terminalPois = [];
+    let terminalPois = [], gatePois = [];
     function setTerminals(list) { terminalPois = list || []; rebuildPois(); }
-    function rebuildPois() { pois = basePois.concat(MAT_POI.spots.length ? [MAT_POI] : [], terminalPois); }
+    // (v1.19) Salidas del lugar (las terminales y los senderos): { id: 'gate:…', gate: { kind, area | to }, spots… }. No
+    // entran en las visitas al azar: sólo se va con forceGate (la granja decide el viaje).
+    function setGates(list) { gatePois = (list || []).map((g) => Object.assign({}, g, { activity: 'gate', stayMs: [CONFIG.gate.stayMs, CONFIG.gate.stayMs] })); rebuildPois(); }
+    function rebuildPois() { pois = basePois.concat(MAT_POI.spots.length ? [MAT_POI] : [], terminalPois, gatePois); }
+    // Camina a una salida y sale (ver el guion 'gate'). manual: la pidió el jugador. Devuelve el plan, o null si no
+    // puede ahora o no hay camino (quien la manda decide qué hacer).
+    function forceGate(v, views, now, gateId, manual) {
+      if (!available(v) || state(v, now).encounter || !gatePois.some((g) => g.id === gateId)) return null;
+      const st = state(v, now);
+      if (st.invitedBy) finish(st.invitedBy, now, false, 'interrupted');
+      settle(v, now);
+      const plan = planVisit(v, views, now, gateId, Infinity);
+      if (plan) { plan.manual = !!manual; startVisit(v, plan, now); }
+      return plan;
+    }
 
     // ---- Juguetes (v1.14) ----
     // Cada juguete de la granja (world/farmToys.js) es un lugar más, con sus puntos de uso calculados desde
@@ -2428,6 +2460,7 @@
     }
 
     return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, setTerminals, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats,
+      setGates, forceGate, gatePois: () => gatePois, // (v1.19)
       temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
       setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS, // (v1.14)
       setAnomaly, anomalyPoi: ANOMALY_POI, get anomaly() { return anomaly; } }; // (v1.16)
