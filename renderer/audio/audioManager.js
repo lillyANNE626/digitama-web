@@ -47,7 +47,21 @@
     // (tools/audio/make-sfx.py): un arpegio digital suave y dos "blips" cortos, por debajo de la evolución.
     discover: { src: 'audio/sfx/discover.ogg', gain: 0.55 },
     toyStore: { src: 'audio/sfx/toy_store.ogg', gain: 0.5 },
-    toyRetrieve: { src: 'audio/sfx/toy_retrieve.ogg', gain: 0.5 }
+    toyRetrieve: { src: 'audio/sfx/toy_retrieve.ogg', gain: 0.5 },
+    terminal: { src: 'audio/sfx/terminal.ogg', gain: 0.6 },  // (v1.17) se materializa una terminal
+    travel: { src: 'audio/sfx/travel.ogg', gain: 0.5 },      // (v1.17) viajar / volver
+    // (v1.18) Into Data Forest (síntesis propia, tools/audio/make-sfx.py): juguetes y adornos del bosque, el
+    // monumento y el bote. Los largos (acorde, campanitas, agua) tienen además su propia pausa en la granja.
+    duckSqueak: { src: 'audio/sfx/duck_squeak.ogg', gain: 0.5 },
+    bubblePop: { src: 'audio/sfx/bubble_pop.ogg', gain: 0.45 },
+    xylophone1: { src: 'audio/sfx/xylophone_1.ogg', gain: 0.5 },
+    xylophone2: { src: 'audio/sfx/xylophone_2.ogg', gain: 0.5 },
+    xylophone3: { src: 'audio/sfx/xylophone_3.ogg', gain: 0.5 },
+    xylophone4: { src: 'audio/sfx/xylophone_4.ogg', gain: 0.5 },
+    windChimes: { src: 'audio/sfx/wind_chimes.ogg', gain: 0.4 },
+    monumentChord: { src: 'audio/sfx/monument_chord.ogg', gain: 0.55 },
+    boatWater: { src: 'audio/sfx/boat_water.ogg', gain: 0.45 },
+    woodCreak: { src: 'audio/sfx/wood_creak.ogg', gain: 0.5 }
   };
   const COOLDOWN_MS = 400;
   // Sonidos autónomos (lo que la mascota hace sola): más bajos que una acción del jugador y espaciados.
@@ -65,10 +79,12 @@
   const smooth = (t) => t * t * (3 - 2 * t);
 
   // Cuánto se oye la cascada desde (x, y) del mapa: 1 cerca, 0 lejos, suave entre medio.
-  function proximity(x, y, sources) {
+  // range: { near, far } de otro lugar (v1.18); sin eso, los de la cascada.
+  function proximity(x, y, sources, range) {
     if (x == null || !sources.length) return 0;
+    const near = (range && range.near) || AMBIENT.near, far = (range && range.far) || AMBIENT.far;
     const d = Math.min(...sources.map((s) => Math.hypot(s.x - x, s.y - y)));
-    return 1 - smooth(clamp01((d - AMBIENT.near) / (AMBIENT.far - AMBIENT.near)));
+    return 1 - smooth(clamp01((d - near) / (far - near)));
   }
 
   // Puntos de agua: el centro de la caída de cada cascada de farmAmbient (donde rompe el agua).
@@ -132,9 +148,12 @@
     // Si el navegador bloqueó la reproducción automática al abrir, el primer click la habilita
     // (igual que la música): sin esto la cascada quedaba muda hasta que se moviera la cámara.
     window.addEventListener('pointerdown', () => applyAmbient(), { once: true, capture: true });
-    const sources = fallSources();
+    // (v1.18) El agua del lugar que se ve: las cascadas de la granja o, en otro lugar, lo que diga su mapa
+    // (map.ambient: { water: [[x, y]…], gain, near, far }). Mismo loop, otro volumen y otro alcance.
+    const home = { sources: fallSources(), gain: AMBIENT.gain, range: null };
+    let place = home, lastX = null, lastY = null;
     let near = 0, level = 0, timer = null;
-    const target = () => (quiet() ? 0 : gain('ambient') * AMBIENT.gain * near);
+    const target = () => (quiet() ? 0 : gain('ambient') * place.gain * near);
 
     function applyAmbient() {
       amb.volume = clamp01(level);
@@ -159,10 +178,22 @@
 
     // La granja informa el centro de su cámara (px del mapa); null = no hay granja a la vista.
     function setListener(x, y) {
-      const n = proximity(x, y, sources);
+      lastX = x; lastY = y;
+      const n = proximity(x, y, place.sources, place.range);
       if (Math.abs(n - near) < 0.005) return;
       near = n;
       updateAmbient();
+    }
+
+    // (v1.18) Cambia de lugar: null = la granja. Recalcula enseguida con el último oyente.
+    function setPlace(amb) {
+      place = amb ? {
+        sources: (amb.water || []).map(([x, y]) => ({ x, y })),
+        gain: Number.isFinite(amb.gain) ? amb.gain : AMBIENT.gain,
+        range: { near: amb.near || AMBIENT.near, far: amb.far || AMBIENT.far }
+      } : home;
+      near = -1; // fuerza el recálculo
+      setListener(lastX, lastY);
     }
 
     // ---- Preferencias, pausa y visibilidad ----
@@ -196,7 +227,7 @@
     });
 
     return {
-      play, set, setPaused, setListener, prefs, music,
+      play, set, setPaused, setListener, setPlace, prefs, music,
       // Pruebas: estado de los reproductores.
       debug: () => ({ near, level, timer: !!timer, amb, sfx, stats })
     };

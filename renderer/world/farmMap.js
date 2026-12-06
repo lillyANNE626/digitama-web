@@ -11,11 +11,28 @@
 //            { rect: [x, y, w, h] } o { poly: [[x, y], ...] }
 // spawn:     dónde aparece una mascota sin posición guardada (o si quedó en un lugar inválido).
 // Para revisar o ajustar: panel admin → "Ver navegación".
+// (v1.17) Es la casa (id 'home'): el lugar residencial, con camas, juguetes, canasta y descubrimientos. El Bosque
+// de Datos (world/forestMap.js) es otro lugar con el mismo formato. mainZone: la zona del suelo principal.
+// terminals: dónde se materializa la terminal de cada destino (ver world/worldTerminals.js); su pie es un
+// obstáculo chico siempre (antes de aparecer no se nota), así nadie la atraviesa y nada se coloca encima.
 (function () {
+  const TERMINALS = [
+    // Bosque de Datos (Champion): el claro del bosque, al sur (la marca de referencia, corrida a la arena libre).
+    { area: 'data_forest', x: 92, y: 400, zone: 'pradera' },
+    // Granja de la Frontera (Ultimate): detrás de la cabaña, sobre el pasto entre el acantilado y la cerca.
+    { area: 'frontier_farm', x: 694, y: 158, zone: 'pradera' },
+    // Destino especial (Mega): la cima, lejos de la llegada de la rampa R1.
+    { area: 'special', x: 98, y: 56, zone: 'cima' }
+  ];
+  const TERMINAL_FOOT = [10, 5]; // ancho y alto del pie (px del mapa), centrado en x y con la base en y
   window.FARM_MAP = {
+    id: 'home',
+    type: 'residential',
     image: 'backgrounds/farm.png',
     width: 767,
     height: 480,
+    mainZone: 'pradera',
+    terminals: TERMINALS,
 
     zones: {
       cima: { level: 2, poly: [[78, 42], [170, 42], [240, 28], [296, 42], [296, 52], [232, 70], [176, 74], [122, 82], [80, 76]] },
@@ -73,7 +90,10 @@
       // patio: rocas y cercas del borde
       { rect: [504, 284, 32, 28] }, { rect: [730, 332, 37, 30] }, { rect: [716, 360, 28, 40] },
       { rect: [498, 396, 22, 26] }, { rect: [540, 400, 22, 18] }, { rect: [586, 396, 22, 20] }, { rect: [630, 392, 26, 24] },
-      { rect: [674, 400, 24, 22] }
+      { rect: [674, 400, 24, 22] },
+
+      // (v1.17) pie de cada terminal
+      ...TERMINALS.map((t) => ({ rect: [t.x - TERMINAL_FOOT[0] / 2, t.y - TERMINAL_FOOT[1], TERMINAL_FOOT[0], TERMINAL_FOOT[1] + 1], terminal: t.area }))
     ],
 
     spawn: { x: 520, y: 340, zone: 'pradera' },

@@ -39,7 +39,13 @@
   };
   const COLORS = { cyan: '#7ff6ff', white: '#ffffff', violet: '#b48cff', deep: '#3fb8d8', ink: '#1c2456' };
 
-  const kinds = () => (window.GameState && window.GameState.TOY_KINDS) || (window.FarmToys && window.FarmToys.DISCOVERABLE) || [];
+  // (v1.18) Un objeto es de un solo lugar: los del Bosque de Datos (world/forestDiscovery.js) no aparecen en la granja.
+  // También los que FarmToys marca como del bosque (por si este módulo corre sin el del bosque: nunca los ofrece la granja).
+  const forestKind = (k) => !!((window.ForestDiscovery && window.ForestDiscovery.isForestKind(k))
+    || (window.FarmToys && (window.FarmToys.FOREST_PLAY || []).concat(window.FarmToys.FOREST_DECOR || []).includes(k)));
+  // allKinds: todo lo que puede estar en la canasta (el contador y el relleno). kinds: lo que aparece en la granja.
+  const allKinds = () => (window.GameState && window.GameState.TOY_KINDS) || (window.FarmToys && window.FarmToys.DISCOVERABLE) || [];
+  const kinds = () => allKinds().filter((k) => !forestKind(k));
   const span = (r, rnd) => r[0] + (rnd || Math.random)() * (r[1] - r[0]);
   const stateOf = (props, kind) => (props && props[kind] && props[kind].state) || 'undiscovered';
 
@@ -52,7 +58,7 @@
   const undiscovered = (props) => kinds().filter((k) => stateOf(props, k) === 'undiscovered');
   // { found, total, placed, stored }
   function counts(props) {
-    const all = kinds(), st = all.map((k) => stateOf(props, k));
+    const all = allKinds(), st = all.map((k) => stateOf(props, k));
     return { found: st.filter((s) => s !== 'undiscovered').length, total: all.length, placed: st.filter((s) => s === 'placed').length, stored: st.filter((s) => s === 'stored').length };
   }
   // Avanza el reloj de simulación activa (ms de simulación, ya con la velocidad aplicada).
@@ -67,7 +73,8 @@
     const d = ensure(farm);
     if (!undiscovered(farm.props).length) { d.nextAt = null; return null; }
     if (d.anomaly || d.nextAt != null) return d.nextAt;
-    d.nextAt = Math.round(d.simMs + span(counts(farm.props).found ? PACING.nextMs : PACING.firstMs, rnd));
+    const foundHere = kinds().some((k) => stateOf(farm.props, k) !== 'undiscovered'); // la primera de la granja: firstMs
+    d.nextAt = Math.round(d.simMs + span(foundHere ? PACING.nextMs : PACING.firstMs, rnd));
     return d.nextAt;
   }
   // ¿Toca que aparezca una anomalía ahora? (como mucho una a la vez)
@@ -200,38 +207,49 @@
     } };
   }
 
+  // (v1.17) Otras hojas que se materializan con los mismos efectos (la terminal: world/worldTerminals.js):
+  // kind → { img, w, h, sx, sy, anchor }. Los juguetes salen de FarmToys (su primer frame de reposo).
+  const sprites = {};
+  function registerSprite(kind, def) { sprites[kind] = def; for (const k of Object.keys(silhouettes)) if (k.startsWith(kind + ':')) delete silhouettes[k]; }
+  function spriteOf(kind) {
+    if (sprites[kind]) return sprites[kind].img ? sprites[kind] : null;
+    const T = window.FarmToys, img = T && T.images[kind], K = T && T.KINDS[kind];
+    if (!img || !K) return null;
+    // (v1.18) En una hoja compartida, su fila y su primera columna de reposo; a su escala (los del bosque, 0.5).
+    const R0 = K.rows.rest || K.rows[Object.keys(K.rows)[0]], col = R0 && R0.cols ? R0.cols[0] : 0;
+    return { img, w: K.cell, h: K.cell, sx: col * K.cell, sy: (R0 ? R0.row : 0) * K.cell, anchor: K.anchor, scale: K.scale || 1 };
+  }
   // Silueta de un juguete (su primer frame, pintado de un color): una vez por tipo y color.
   const silhouettes = {};
   function silhouette(kind, color) {
     const key = `${kind}:${color}`;
     if (key in silhouettes) return silhouettes[key];
-    const T = window.FarmToys, img = T && T.images[kind], K = T && T.KINDS[kind];
-    if (!img || !K || typeof document === 'undefined') return null;
+    const S = spriteOf(kind);
+    if (!S || typeof document === 'undefined') return null;
     try {
       const c = document.createElement('canvas');
-      c.width = K.cell; c.height = K.cell;
+      c.width = S.w; c.height = S.h;
       const g = c.getContext('2d');
-      const row = K.rows.rest ? K.rows.rest.row : 0;
-      g.drawImage(img, 0, row * K.cell, K.cell, K.cell, 0, 0, K.cell, K.cell);
+      g.drawImage(S.img, S.sx, S.sy, S.w, S.h, 0, 0, S.w, S.h);
       g.globalCompositeOperation = 'source-in';
       g.fillStyle = color;
-      g.fillRect(0, 0, K.cell, K.cell);
+      g.fillRect(0, 0, S.w, S.h);
       silhouettes[key] = c;
     } catch { silhouettes[key] = null; }
     return silhouettes[key];
   }
   // Silueta en (x, y) del mapa, revelada por renglones: `rows` de 0 a 1 desde abajo (o desde arriba con top).
   function drawSilhouette(ctx, view, kind, x, y, alpha, rows, color, top) {
-    const T = window.FarmToys, K = T && T.KINDS[kind], c = silhouette(kind, color);
-    if (!c || alpha <= 0.02 || rows <= 0) return;
-    const s = view.scale, h = Math.max(1, Math.round(K.cell * clamp01(rows)));
-    const sy = top ? 0 : K.cell - h;
+    const S = spriteOf(kind), c = silhouette(kind, color);
+    if (!S || !c || alpha <= 0.02 || rows <= 0) return;
+    const s = view.scale, k = S.scale || 1, h = Math.max(1, Math.round(S.h * clamp01(rows)));
+    const sy = top ? 0 : S.h - h;
     ctx.globalAlpha = Math.min(1, alpha);
-    ctx.drawImage(c, 0, sy, K.cell, h, Math.round((x - K.anchor[0] - view.camX) * s), Math.round((y - K.anchor[1] + sy - view.camY) * s), K.cell * s, h * s);
+    ctx.drawImage(c, 0, sy, S.w, h, Math.round((x - S.anchor[0] * k - view.camX) * s), Math.round((y + (sy - S.anchor[1]) * k - view.camY) * s), S.w * k * s, h * k * s);
   }
-  // Destello: un anillo de píxeles que se abre y se apaga.
-  function flash(ctx, view, x, y, k) {
-    const r = 3 + k * 13, n = 16;
+  // Destello: un anillo de píxeles que se abre y se apaga (más grande con `big`).
+  function flash(ctx, view, x, y, k, big) {
+    const r = 3 + k * (big ? 22 : 13), n = big ? 24 : 16;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       px(ctx, view, Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r * 0.6), i % 2 ? COLORS.white : COLORS.cyan, 1 - k, k < 0.3 ? 2 : 1);
@@ -264,24 +282,27 @@
     for (const f of list || []) {
       const k = (now - f.start) / f.ms;
       if (k < 0 || k >= 1) continue;
-      const cy = f.y - 7; // centro (a la altura del núcleo de la anomalía)
+      // Centro (a la altura del núcleo de la anomalía; en una terminal, a media altura). big: más fragmentos y un
+      // destello más amplio (v1.17: la terminal se nota más que un juguete, sin exagerar).
+      const big = !!f.big, cy = f.y - (big ? 14 : 7), n = big ? 2 : 1;
       out.push({ y: f.y + 0.5, fx: f, draw: (ctx) => {
         ctx.save();
         if (f.type === 'materialize') {
           const R = MATERIALIZE.reveal;
           if (k < 0.4) { // se junta y pulsa rápido
             const c = 1 - ease(k / 0.4);
-            fragments(ctx, view, f.x, f.y, now, 1, 14, 0.15 + 0.85 * c);
+            fragments(ctx, view, f.x, f.y, now, 1, 14 * n, (0.15 + 0.85 * c) * (big ? 1.6 : 1));
             core(ctx, view, f.x, cy, 0.5 + 0.5 * Math.sin((now / 140) * Math.PI * 2), 1, true);
             if (Math.floor(now / 110) % 4 === 0) glitch(ctx, view, f.x, f.y, now, 1, true);
+            if (big && Math.floor(now / 110) % 4 === 2) glitch(ctx, view, f.x, f.y - 16, now, 1, true);
           }
           if (k >= 0.3 && k < R + 0.05) { // silueta, de abajo hacia arriba, titilando
             const rows = clamp01((k - 0.3) / (R - 0.3 - 0.06));
             drawSilhouette(ctx, view, f.kind, f.x, f.y, (Math.floor(now / 70) % 2 ? 0.55 : 0.85), rows, COLORS.cyan);
             if (k > R - 0.08) drawSilhouette(ctx, view, f.kind, f.x, f.y, 0.9, 1, COLORS.white);
           }
-          if (k >= R - 0.03 && k < R + 0.14) flash(ctx, view, f.x, cy, (k - (R - 0.03)) / 0.17);
-          if (k >= R) burst(ctx, view, f.x, cy, (k - R) / (1 - R), 12);
+          if (k >= R - 0.03 && k < R + 0.14) flash(ctx, view, f.x, cy, (k - (R - 0.03)) / 0.17, big);
+          if (k >= R) burst(ctx, view, f.x, cy, (k - R) / (1 - R), 12 * n);
         } else if (f.type === 'retrieve') {
           const R = RETRIEVE.reveal;
           if (f.from) travel(ctx, view, { x: f.from.x, y: f.from.y - 8 }, { x: f.x, y: cy }, clamp01(k / R), 10, 1);
@@ -303,6 +324,7 @@
   window.FarmDiscovery = {
     PACING, MATERIALIZE, RETRIEVE, STORE, ANOMALY, COLORS,
     kinds, stateOf, ensure, undiscovered, counts, advance, schedule, due, pickKind, placeAnomaly, commit, markStored, markPlaced,
-    anomalyItem, fxItems, fxBusy, pruneFx, silhouette
+    anomalyItem, fxItems, fxBusy, pruneFx, silhouette,
+    registerSprite, spriteOf, draw: { px, core, fragments, ground, glitch, flash, burst } // (v1.17) para las terminales
   };
 })();

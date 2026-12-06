@@ -60,7 +60,7 @@
     company: {
       reach: 300, stayMs: [10000, 25000], leaveDist: 70, bedGap: 26, spacing: 22,
       ring: [[36, 6], [-36, 6], [30, 26], [-30, 26], [0, 32], [38, -10], [-38, -10]],
-      calm: ['rest', 'shade', 'view', 'mat', 'watch'],     // actividades tranquilas junto a las que se puede estar
+      calm: ['rest', 'shade', 'view', 'mat', 'watch', 'picnic', 'fireflies', 'cushion'], // actividades tranquilas junto a las que se puede estar
       afterReject: { curioso: 0.15, sociable: 0.55, tranquilo: 0.45, jugueton: 0.15 } // tras un rechazo, quedarse igual al lado
     },
     // (v1.13) Paseo acompañado: seguir un rato a otra que explora, a una distancia natural.
@@ -82,7 +82,15 @@
         tryMs: 30000, tryChanceAfterWatch: { curioso: 0.5, sociable: 0.7, tranquilo: 0.3, jugueton: 0.8 } },
       plush: { nudge: { jugueton: true } },
       pinwheel: { touch: { curioso: 0.5, sociable: 0.25, tranquilo: 0.1, jugueton: 0.5 } },
-      basket: { stir: { curioso: 0.5, sociable: 0.4, tranquilo: 0.2, jugueton: 0.6 } }
+      basket: { stir: { curioso: 0.5, sociable: 0.4, tranquilo: 0.2, jugueton: 0.6 } },
+      // (v1.18) Los del Bosque de Datos. Pato: lo empuja y se bambolea (la juguetona dos veces). Máquina de burbujas: la
+      // prende y mira las burbujas (las juguetonas cerca las revientan: FarmToys.update). Xilófono: como el muñeco, unas
+      // notas según el rasgo (barras 1–4), con pausa entre golpes y una pausa del instrumento después (nadie lo elige).
+      // Almohadón: descanso compartido (de cualquiera, nunca una cama): se hunde mientras alguien está encima.
+      duck: { twice: { jugueton: true, sociable: false, curioso: false, tranquilo: false } },
+      bubbles: { watchMs: 5200 },
+      xylophone: { strikes: { curioso: [2, 3], sociable: [3, 4], tranquilo: [1, 2], jugueton: [3, 5] }, gapMs: 520, contactMs: 250, cooldownMs: 20000,
+        tunes: { curioso: [1, 2, 3, 4, 3], sociable: [1, 3, 2, 4, 1], tranquilo: [2, 1, 2] } }
     },
     // (v1.15) Juguete soltado cerca de una mascota libre (ver toyDropped). interest[juguete][rasgo] = [use, react]:
     // use = lo usa (va a su lugar y ejecuta su actividad real), react = reacción pasiva (mira, expresión, se detiene
@@ -96,13 +104,18 @@
       // (v1.15) La primera suelta después de un rato (freshMs sin soltar nada): la mascota libre más cercana lo
       // usa con esta probabilidad como mínimo. Después, lo normal. Vale para los juguetes de freshKinds, cada uno
       // con su propio reloj (soltar la pelota no gasta el refuerzo del muñeco).
-      freshMs: 60000, freshUse: 0.85, freshKinds: ['ball', 'plush', 'pinwheel', 'dummy', 'basket'],
+      freshMs: 60000, freshUse: 0.85, freshKinds: ['ball', 'plush', 'pinwheel', 'dummy', 'basket', 'rubberDuck', 'bubbleMachine', 'xylophone', 'mushroomCushion'],
       interest: {
         ball:    { curioso: [0.3, 0.45], sociable: [0.5, 0.35], tranquilo: [0.15, 0.35], jugueton: [0.75, 0.2] },
         plush:   { curioso: [0.25, 0.45], sociable: [0.4, 0.4], tranquilo: [0.5, 0.35], jugueton: [0.2, 0.3] },
         pinwheel:{ curioso: [0.35, 0.5], sociable: [0.15, 0.4], tranquilo: [0.3, 0.4], jugueton: [0.3, 0.4] },
         dummy:   { curioso: [0.4, 0.45], sociable: [0.5, 0.35], tranquilo: [0.25, 0.35], jugueton: [0.72, 0.2] },
-        basket:  { curioso: [0.4, 0.45], sociable: [0.3, 0.35], tranquilo: [0.35, 0.4], jugueton: [0.2, 0.3] }
+        basket:  { curioso: [0.4, 0.45], sociable: [0.3, 0.35], tranquilo: [0.35, 0.4], jugueton: [0.2, 0.3] },
+        // (v1.18) Los juguetes del bosque (los adornos no: ninguna mascota los usa ni reacciona a soltarlos).
+        rubberDuck:      { curioso: [0.35, 0.45], sociable: [0.45, 0.35], tranquilo: [0.3, 0.4], jugueton: [0.7, 0.2] },
+        bubbleMachine:   { curioso: [0.55, 0.35], sociable: [0.45, 0.35], tranquilo: [0.25, 0.4], jugueton: [0.75, 0.2] },
+        xylophone:       { curioso: [0.5, 0.4], sociable: [0.5, 0.35], tranquilo: [0.3, 0.4], jugueton: [0.65, 0.25] },
+        mushroomCushion: { curioso: [0.25, 0.4], sociable: [0.4, 0.35], tranquilo: [0.65, 0.25], jugueton: [0.15, 0.3] }
       } },
 
     // (v1.16) Descubrimientos (world/farmDiscovery.js): una anomalía de datos en la pradera. Cada una la nota un
@@ -167,9 +180,29 @@
         trainingWatch: { alegre: 0.5, curiosa: 2, tranquila: 2 },
         plush: { alegre: 1, curiosa: 0.5, tranquila: 2.5 },
         pinwheel: { alegre: 0.5, curiosa: 2, tranquila: 2 },
-        basket: { alegre: 1, curiosa: 2, tranquila: 1 }     // (v1.15)
+        basket: { alegre: 1, curiosa: 2, tranquila: 1 },    // (v1.15)
+        picnic: { alegre: 2, curiosa: 0.5, tranquila: 2 },  // (v1.18) atracciones del bosque
+        monument: { alegre: 2, curiosa: 2.5, tranquila: 0.5 },
+        monumentWatch: { alegre: 0.3, curiosa: 2, tranquila: 1.5 },
+        fireflies: { alegre: 2.5, curiosa: 2, tranquila: 1 },
+        duck: { alegre: 3, curiosa: 1, tranquila: 0.5 },     // (v1.18) juguetes del bosque
+        bubbles: { alegre: 2.5, curiosa: 2, tranquila: 0.5 },
+        xylophone: { alegre: 3, curiosa: 1.5, tranquila: 0.5 },
+        cushion: { alegre: 0.5, curiosa: 0, tranquila: 3 },
+        boat: { alegre: 3, curiosa: 1, tranquila: 2 },       // (v1.18) paseo en bote
+        boatWatch: { alegre: 0.3, curiosa: 2, tranquila: 2 }
       },
       finaleBias: { jugueton: 'alegre', sociable: 'alegre', curioso: 'curiosa', tranquilo: 'tranquila' }
+    },
+    // (v1.18) Atracciones del bosque (world/forestAttractions.js). Monumento: cuándo lo toca (tras la anticipación)
+    // y cuándo llega la mano (contacto: ahí se encienden las marcas). Luciérnagas: desde qué noche (light.night) es
+    // el lugar de las luciérnagas y cuánto más (o menos, de día) tira; las juguetonas saltan hacia ellas (hops).
+    attraction: {
+      monumentTouchMs: 1100, monumentContactMs: 300,
+      fireflies: { minNight: 0.4, nightBoost: 2.5, dayFactor: 0.5, hops: { jugueton: 2, curioso: 0, sociable: 1, tranquilo: 0 } },
+      // Bote: a bordo, cuándo se expresa (ms desde que zarpa: la primera alegría, mirar el agua, la segunda) y, si no
+      // estaba libre, cuánto mira el río antes de seguir (watchMs). afterMs: un respiro en la playa al bajar.
+      boat: { cheerMs: 3500, lookMs: 13000, cheer2Ms: 23000, watchMs: 5000, afterMs: 600 }
     },
     // (v1.8) Reacción a un microevento (world/farmEvents.js): sólo las libres (quietas, sin encuentro,
     // visita ni animación), cerca, con probabilidad según el rasgo y con cooldown propio.
@@ -201,10 +234,19 @@
     plush: { icon: 'love', anim: null, look: false },     // (v1.14) peluche
     pinwheel: { icon: 'question', anim: null, look: false }, // (v1.14) molinillo
     basket: { icon: 'question', anim: null, look: false },  // (v1.15) mirar adentro de la canasta
-    anomaly: { icon: 'question', anim: null, look: false }  // (v1.16) investigar una anomalía de datos
+    anomaly: { icon: 'question', anim: null, look: false }, // (v1.16) investigar una anomalía de datos
+    terminal: { icon: 'question', anim: null, look: false }, // (v1.17) mirar una terminal digital (nunca viaja sola)
+    picnic: { icon: 'love', anim: null, look: false },    // (v1.18) sentarse en el picnic del claro
+    monument: { icon: 'question', anim: null, look: false }, // (v1.18) despertar el monumento de datos
+    fireflies: { icon: 'dots', anim: null, look: false }, // (v1.18) el claro de luciérnagas (de noche, mirarlas)
+    duck: { icon: 'note', anim: null, look: false },      // (v1.18) pato de goma
+    bubbles: { icon: 'note', anim: null, look: false },   // (v1.18) máquina de burbujas
+    xylophone: { icon: 'note', anim: null, look: false }, // (v1.18) xilófono
+    cushion: { icon: 'dots', anim: null, look: false },   // (v1.18) almohadón hongo (descanso compartido)
+    boat: { icon: 'note', anim: null, look: false }       // (v1.18) paseo en bote (ribera)
   };
   // (v1.15) Ícono de interés por juguete (sin interés: "...").
-  const DROP_ICON = { ball: 'note', plush: 'love', pinwheel: 'question', dummy: 'note', basket: 'question' };
+  const DROP_ICON = { ball: 'note', plush: 'love', pinwheel: 'question', dummy: 'note', basket: 'question', rubberDuck: 'note', bubbleMachine: 'note', xylophone: 'note', mushroomCushion: 'love' };
 
   // Rasgos (ids en GameState.PERSONALITIES). weights: probabilidad relativa de cada modo al decidir.
   // express: [qué hace, ícono, peso]; 'look' es mirar a los dos lados, el resto animaciones de
@@ -225,7 +267,8 @@
       range: 1.2, linkChance: 0.35, restFactor: 1, socialCooldown: 1,
       express: [['look', 'question', 3], ['celebrate', 'question', 1]],
       kinds: { greet: 3, play: 1, company: 1, walk: 2.5, ball: 1 }, greet: 0.5,
-      places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6, pelota: 0.9, peluche: 0.9, molinillo: 1.5, muneco: 0.7, canasta: 1.2 }, far: true, company: false, wonder: 1.4
+      places: { lago: 1, cima: 1.3, pradera: 1, patio: 0.8, arbol: 0.8, pasto: 1.6, flores: 1.6, manta: 0.6, pelota: 0.9, peluche: 0.9, molinillo: 1.5, muneco: 0.7, canasta: 1.2, terminal: 1.5,
+        picnic: 0.8, monumento: 1.8, luciernagas: 1.6, patito: 1, burbujas: 1.6, xilofono: 1.4, almohadon: 0.6, bote: 1.1 }, far: true, company: false, wonder: 1.4
     },
     sociable: {
       label: 'Sociable', hint: 'busca a las demás más seguido',
@@ -233,7 +276,8 @@
       range: 1, linkChance: 0.2, restFactor: 1, socialCooldown: 0.6,
       express: [['pet', 'love', 2], ['celebrate', 'love', 1]],
       kinds: { greet: 3, play: 2, company: 2, walk: 2, ball: 2 }, greet: 0.85,
-      places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9, pelota: 1.2, peluche: 1.3, molinillo: 0.8, muneco: 0.8, canasta: 1 }, far: false, company: true, wonder: 1
+      places: { lago: 1, cima: 0.7, pradera: 1, patio: 1.2, arbol: 0.8, pasto: 0.8, flores: 1, manta: 0.9, pelota: 1.2, peluche: 1.3, molinillo: 0.8, muneco: 0.8, canasta: 1, terminal: 1,
+        picnic: 1.6, monumento: 1, luciernagas: 1, patito: 1.2, burbujas: 1.2, xilofono: 1.4, almohadon: 1, bote: 1 }, far: false, company: true, wonder: 1
     },
     tranquilo: {
       label: 'Tranquilo', hint: 'descansa más y camina menos',
@@ -241,7 +285,8 @@
       range: 0.85, linkChance: 0.1, restFactor: 1.15, socialCooldown: 1,
       express: [['pet', 'love', 1], ['look', 'dots', 1]],
       kinds: { greet: 2, play: 0.5, company: 3, walk: 0.6, ball: 0.4 }, greet: 0.35,
-      places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8, pelota: 0.5, peluche: 1.6, molinillo: 1.3, muneco: 0.5, canasta: 1.3 }, far: false, company: false, wonder: 0.6
+      places: { lago: 1.4, cima: 1, pradera: 0.6, patio: 1.4, arbol: 1.6, pasto: 0.7, flores: 1, manta: 1.8, pelota: 0.5, peluche: 1.6, molinillo: 1.3, muneco: 0.5, canasta: 1.3, terminal: 0.7,
+        picnic: 1.5, monumento: 0.7, luciernagas: 0.9, patito: 0.8, burbujas: 0.7, xilofono: 0.7, almohadon: 1.8, bote: 1.2 }, far: false, company: false, wonder: 0.6
     },
     jugueton: {
       label: 'Juguetón', hint: 'se entusiasma y juega más seguido',
@@ -249,7 +294,8 @@
       range: 1, linkChance: 0.2, restFactor: 0.8, socialCooldown: 0.8,
       express: [['play', 'note', 2], ['celebrate', 'note', 2]],
       kinds: { greet: 1.5, play: 3, company: 0.5, walk: 2, ball: 3 }, greet: 0.6,
-      places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5, pelota: 2.2, peluche: 0.6, molinillo: 0.7, muneco: 1.6, canasta: 0.6 }, far: false, company: false, wonder: 1.1
+      places: { lago: 1.2, cima: 0.6, pradera: 1.8, patio: 0.8, arbol: 0.6, pasto: 1, flores: 0.7, manta: 0.5, pelota: 2.2, peluche: 0.6, molinillo: 0.7, muneco: 1.6, canasta: 0.6, terminal: 0.9,
+        picnic: 1, monumento: 1.2, luciernagas: 1.6, patito: 1.8, burbujas: 2, xilofono: 1.5, almohadon: 0.5, bote: 1.3 }, far: false, company: false, wonder: 1.1
     }
   };
   const KIND_ICON = { greet: 'love', play: 'note', company: 'love', walk: 'question', ball: 'note' };
@@ -273,6 +319,11 @@
     // (v1.7.1) Sonidos de las actividades: onSfx(nombre, { x, y, manual, pet, kind }) una sola vez
     // por evento, cuando su efecto visual empieza (ver "Actividades"). Sin él, todo igual en silencio.
     const onSfx = opts.onSfx || null;
+    // (v1.18) Atracciones del bosque: onAttraction(tipo, mascota, a) la despierta (el monumento) y dice si pudo;
+    // attractionReady(tipo) si ahora se puede (si no, nadie elige ese lugar); night() la noche de ahora (0 … 1).
+    const onAttraction = opts.onAttraction || null;
+    const attractionReady = opts.attractionReady || (() => true);
+    const nightNow = () => { try { return opts.night ? Number(opts.night()) || 0 : 0; } catch { return 0; } };
     const encounters = new Set();
     const pairAt = new Map(); // "p1|p2" → cuándo terminó su último encuentro
     const stats = { decisions: 0, started: 0, completed: 0, cancelled: 0, cancelReasons: {}, visits: { started: 0, arrived: 0, cancelled: 0, full: 0, byPoi: {} }, activities: {}, sfx: {}, sfxLate: 0, finales: {} };
@@ -288,8 +339,10 @@
       follows: { started: 0, together: 0, ended: {} },
       contagion: { triggered: 0, approaches: 0 },
       toys: { kicks: 0, ballWatch: 0, games: 0, gameKicks: 0, sessions: 0, attacks: 0, light: 0, heavy: 0, soft: 0, watchers: 0, tries: 0, plush: 0, pinwheel: 0, pinwheelTouch: 0, // (v1.14)
-        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0 }, // (v1.15)
-      discovery: { noticed: 0, declined: 0, investigations: 0, arrived: 0, commits: 0, failed: 0, companions: 0, uses: 0 } // (v1.16)
+        basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0, // (v1.15)
+        duck: 0, bubbles: 0, pops: 0, xylophone: 0, notes: 0, cushion: 0, chimes: 0 }, // (v1.18)
+      discovery: { noticed: 0, declined: 0, investigations: 0, arrived: 0, commits: 0, failed: 0, companions: 0, uses: 0 }, // (v1.16)
+      attractions: { picnic: 0, monument: 0, monumentWatch: 0, fireflies: 0, firefliesDay: 0, riverWatch: 0, boat: 0, boatWatch: 0 } // (v1.18)
     });
     const greetAt = new Map(); // "p1|p2" → último saludo (o intento) al cruzarse
     let nextGreetCheck = 0;
@@ -679,6 +732,10 @@
         const d = p.spread ? CONFIG.visit.spreadDist : Math.hypot(p.x - a.x, p.y - a.y);
         if (!only && !p.spread && spotsOf(p).some((s) => Math.hypot(s.x - a.x, s.y - a.y) < CONFIG.visit.here)) return [p, 0];
         let w = (t.places[p.id] || 1) * (t.far ? 0.6 + d / 300 : 1 / (1 + d / 300));
+        // (v1.18) Una atracción en su pausa (el monumento recién despertado) no se elige; el claro de luciérnagas
+        // tira más de noche y menos de día.
+        if (p.attraction && !only && !attractionReady(p.attraction)) return [p, 0];
+        if (p.night) { const F = CONFIG.attraction.fireflies; w *= nightNow() >= F.minNight ? F.nightBoost : F.dayFactor; }
         if (others.some((o) => near(p, o))) w *= t.company ? 2.5 : 0.4;
         return [p, w];
       }).filter(([, w]) => w > 0);
@@ -871,7 +928,7 @@
         return companyStay(v, state(v, now).visit.company.target, now, state(v, now).visit.slot);
       }
       const st = state(v, now), poi = st.visit.poi, slot = st.visit.slot || poi, variant = st.visit.variant, manual = st.visit.manual, act0 = ACTIVITY[poi.activity] || ACTIVITY.watch;
-      const stay = span(poi.stayMs) * (poi.activity === 'rest' || poi.activity === 'mat' ? traitOf(v).restFactor : 1);
+      const stay = span(poi.stayMs) * (poi.activity === 'rest' || poi.activity === 'mat' || poi.activity === 'picnic' || poi.activity === 'cushion' ? traitOf(v).restFactor : 1);
       st.visit = null;      // (llegó: no cuenta como cancelada)
       settle(v, now, stay); // queda quieta; se vuelve a anotar como estadía
       st.mode = 'visit';
@@ -886,7 +943,7 @@
       st.visit.script = scriptFor(v, poi, now, { variant, manual, until: st.visit.until, slot });
       if (st.visit.script) stats.activities[st.visit.script.kind] = (stats.activities[st.visit.script.kind] || 0) + 1;
       // (v1.13) Descubrir algo (el pasto, las flores, el agua) puede despertar la curiosidad de otra cercana.
-      const curious = { anomaly: () => anomaly && { x: anomaly.x, y: anomaly.y }, pinwheel: () => toyOf('pinwheel'), basket: () => toyOf('basket'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
+      const curious = { monument: () => (st.visit.script && st.visit.script.kind === 'monument' ? { x: poi.x, y: poi.y - 10 } : null), bubbles: () => toyOf('bubbleMachine'), xylophone: () => toyOf('xylophone'), anomaly: () => anomaly && { x: anomaly.x, y: anomaly.y }, pinwheel: () => toyOf('pinwheel'), basket: () => toyOf('basket'), sniff: () => v.agent, flowers: () => (nav.map.flowers || [])[slot.flower], water: () => { const w = (slot.water || poi.water || [])[0]; return w && { x: w[0], y: w[1] }; } };
       const at = curious[poi.activity] && curious[poi.activity]();
       if (at && !manual) contagion(v, at, allViews, now);
     }
@@ -977,7 +1034,9 @@
       const fin = (ms) => step(info.until ? Math.min(ms, info.until - now - C.finaleMarginMs) : ms, (t) => finale(v, sc, t));
       const done = (kind) => { sc.kind = kind; steps.sort((p, q) => p.at - q.at); return sc; };
       if (poi.activity === 'water' && water.length) {
-        const splash = info.variant ? info.variant === 'splash' : rnd() < (C.splash[v.pet.personality] ?? 0.4);
+        // (v1.18) Un mirador (watchOnly): sólo mira el agua, nunca se mete.
+        const splash = !poi.watchOnly && (info.variant ? info.variant === 'splash' : rnd() < (C.splash[v.pet.personality] ?? 0.4));
+        if (poi.watchOnly) stats.attractions.riverWatch++;
         const [wx, wy] = water[Math.floor(rnd() * water.length)];
         faceToward(v, wx); // anticipación: mira al agua donde va a salpicar
         if (splash) {
@@ -1043,6 +1102,24 @@
       if (poi.activity === 'pinwheel') return pinwheelScript(v, now, sc);
       if (poi.activity === 'basket') return basketScript(v, now, sc);      // (v1.15)
       if (poi.activity === 'anomaly') return anomalyScript(v, now, sc);    // (v1.16)
+      if (poi.activity === 'picnic') return picnicScript(v, now, sc, poi, slot, fin, done); // (v1.18)
+      if (poi.activity === 'duck') return duckScript(v, now, sc);
+      if (poi.activity === 'bubbles') return bubblesScript(v, now, sc);
+      if (poi.activity === 'xylophone') return xylophoneScript(v, now, sc);
+      if (poi.activity === 'cushion') return cushionScript(v, now, sc);
+      if (poi.activity === 'monument') return monumentScript(v, now, sc, poi, slot, fin, done);
+      if (poi.activity === 'fireflies') return firefliesScript(v, now, sc, poi, slot, fin, done);
+      if (poi.activity === 'boat') return boatScript(v, now, sc, poi, slot, done);
+      if (poi.activity === 'terminal') {
+        // (v1.17) Se acerca a una terminal, la mira con curiosidad, la toca y sigue. Mirar no es viajar: el viaje
+        // sólo lo empieza el jugador (screens/farmScreen.js).
+        const tx = slot.tx != null ? slot.tx : poi.x;
+        faceToward(v, tx);
+        step(A + 300, (t) => react(v, 'question', t));
+        step(2600, (t) => { faceToward(v, tx); act(v, 'pet', 1, t); });
+        fin(4600);
+        return done('terminal');
+      }
       if (poi.activity === 'flowers') {
         // (v1.8) Llega al lado de la mata mirándola (anticipación), la investiga (el pasto de la mata
         // se mueve con un roce suave) y después la "huele" contenta: pet, o celebrate si la especie
@@ -1219,6 +1296,169 @@
       sc.steps.sort((x, y) => x.at - y.at);
       sc.kind = 'pinwheel';
       stats.toys.pinwheel++;
+      return sc;
+    }
+
+    // ---- Atracciones del bosque (v1.18) ----
+    // Picnic: se sienta en un almohadón o al borde de la manta mirando la canasta, se pone contenta (sociable: el
+    // corazón), a veces se asoma a la canasta (pet) y se queda descansando. Sin sonido: es un rincón tranquilo.
+    function picnicScript(v, now, sc, poi, slot, fin, done) {
+      const A = CONFIG.activity.anticipateMs, p = v.pet.personality, tx = slot.tx != null ? slot.tx : poi.x;
+      const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      faceToward(v, tx);
+      step(A + 400, (t) => react(v, p === 'sociable' ? 'love' : p === 'tranquilo' ? 'dots' : 'note', t));
+      if (p !== 'tranquilo' || rnd() < 0.4) step(A + 2600, (t) => { faceToward(v, tx); act(v, 'pet', 1, t); });
+      fin(A + 5200);
+      stats.attractions.picnic++;
+      return done('picnic');
+    }
+    // Monumento: lo mira (anticipación), lo toca y, si no está en su pausa, se despierta (la granja lo enciende:
+    // onAttraction) con su acorde en el momento del contacto. Si otra lo acaba de despertar, sólo lo mira.
+    function monumentScript(v, now, sc, poi, slot, fin, done) {
+      const A = CONFIG.activity.anticipateMs, C = CONFIG.attraction, tx = slot.tx != null ? slot.tx : poi.x;
+      const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      faceToward(v, tx);
+      step(A + 200, (t) => react(v, 'question', t));
+      step(A + C.monumentTouchMs, (t) => {
+        faceToward(v, tx);
+        act(v, 'pet', 1, t);
+        const hit = t + C.monumentContactMs;
+        let on = false;
+        if (onAttraction) { try { on = !!onAttraction(poi.attraction, v, hit); } catch (e) { console.warn('[petBehavior] onAttraction', e); } }
+        if (on) { cue(sc, 'monumentChord', hit, poi.x, poi.y); stats.attractions.monument++; }
+        else { sc.kind = 'monumentWatch'; stats.attractions.monumentWatch++; }
+      });
+      fin(A + C.monumentTouchMs + C.monumentContactMs + 2600 + 300);
+      return done('monument');
+    }
+    // Claro de luciérnagas: de noche mira el enjambre (curiosa: de un lado y del otro; juguetona: salta hacia ellas);
+    // de día es un descanso a la sombra, sin nada más.
+    function firefliesScript(v, now, sc, poi, slot, fin, done) {
+      const A = CONFIG.activity.anticipateMs, F = CONFIG.attraction.fireflies, p = v.pet.personality, tx = slot.tx != null ? slot.tx : poi.x;
+      if (nightNow() < F.minNight) { stats.attractions.firefliesDay++; return done('firefliesDay'); }
+      const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      faceToward(v, tx);
+      step(A + 400, (t) => react(v, 'question', t));
+      if (p === 'curioso') { step(2600, () => { if (facingOf(v)) v.flip = !v.flip; }); step(4200, () => faceToward(v, tx)); }
+      const hops = F.hops[p] || 0;
+      for (let i = 0; i < hops; i++) step(A + 1800 + i * 2200, (t) => { faceToward(v, tx); act(v, 'celebrate', 1, t); });
+      fin(A + 1800 + Math.max(hops, 1) * 2200 + 800);
+      stats.attractions.fireflies++;
+      return done('fireflies');
+    }
+
+    // Paseo en bote (ribera): en la punta del muelle mira el bote y sube (onAttraction → la granja lo reserva y dice
+    // cuánto dura todo: caminar el muelle, saltar, la vuelta, bajar). La estadía se alarga a ese tiempo: mientras
+    // tanto el lugar de la mascota (agent) queda en la playa y sólo su dibujo va en el bote (la granja). A bordo: se
+    // alegra al zarpar, mira el agua (la curiosa, de un lado y del otro; la juguetona salta) y se alegra otra vez; los
+    // sonidos (el crujido al subir y bajar, el agua) llegan con la hora de cada uno. Si el bote no estaba libre (otra
+    // lo acaba de tomar), mira el río un rato y sigue.
+    function boatScript(v, now, sc, poi, slot, done) {
+      const A = CONFIG.activity.anticipateMs, C = CONFIG.attraction.boat, p = v.pet.personality, tx = slot.tx != null ? slot.tx : poi.x;
+      const at = (ms, run) => sc.steps.push({ at: ms, run });
+      faceToward(v, tx);
+      at(now + A, (t) => {
+        let ride = null;
+        if (onAttraction) { try { ride = onAttraction(poi.attraction, v, t); } catch (e) { console.warn('[petBehavior] onAttraction', e); } }
+        const st = state(v, t);
+        if (!ride || !(ride.ms > 0)) {
+          // Ocupado: mira el agua (una onda donde mira) y se va antes.
+          sc.kind = 'boatWatch';
+          stats.attractions.boatWatch++;
+          const w = (slot.water || [])[0];
+          if (w) spawnFx(v, 'water.ripple', w[0], w[1], t + 400);
+          v.nextWalkAt = Math.min(v.nextWalkAt, t + C.watchMs);
+          if (st.visit) st.visit.until = Math.min(st.visit.until, v.nextWalkAt);
+          at(t + C.watchMs - 300, (t2) => finale(v, sc, t2));
+          return;
+        }
+        stats.attractions.boat++;
+        v.nextWalkAt = t + ride.ms + C.afterMs; // la estadía dura todo el paseo (y un respiro)
+        if (st.visit) st.visit.until = v.nextWalkAt;
+        for (const c of ride.cues || []) cue(sc, c.name, c.at, c.x, c.y);
+        at(ride.rideAt + C.cheerMs, (t2) => react(v, p === 'sociable' ? 'love' : 'note', t2));
+        at(ride.rideAt + C.lookMs, (t2) => {
+          if (p === 'jugueton') act(v, 'celebrate', 1, t2);
+          else { react(v, p === 'tranquilo' ? 'dots' : 'question', t2); if (p === 'curioso' && facingOf(v)) v.flip = !v.flip; }
+        });
+        if (ride.rideAt + C.cheer2Ms < ride.rideEnd) at(ride.rideAt + C.cheer2Ms, (t2) => react(v, p === 'tranquilo' ? 'dots' : 'note', t2));
+        at(t + ride.ms - 200, (t2) => finale(v, sc, t2));
+      });
+      return done('boat');
+    }
+
+    // ---- Juguetes del bosque (v1.18) ----
+    // Pato de goma: como el peluche (lo mira y lo toca con la mano), pero se bambolea y chilla. La juguetona, dos veces.
+    function duckScript(v, now, sc) {
+      const d = toyOf('rubberDuck'), A = CONFIG.activity.anticipateMs, p = v.pet.personality;
+      if (!d || !TOYS()) return null;
+      faceToward(v, d.x);
+      const right = v.agent.x > d.x;
+      const nudge = (t) => {
+        faceToward(v, d.x);
+        act(v, 'pet', 1, t);
+        const c = t + 250;
+        TOYS().play(d, 'wobble', c, { flip: right });
+        cue(sc, 'duckSqueak', c, d.x, d.y);
+        stats.toys.duck++;
+      };
+      sc.steps.push({ at: now + A + 300, run: nudge });
+      if (CONFIG.toys.duck.twice[p]) sc.steps.push({ at: now + A + 2000, run: nudge });
+      sc.steps.push({ at: now + A + (CONFIG.toys.duck.twice[p] ? 3600 : 2400), run: (t) => finale(v, sc, t) });
+      sc.steps.sort((x, y) => x.at - y.at);
+      sc.kind = 'duck';
+      return sc;
+    }
+    // Máquina de burbujas: la prende (con la mano) y mira las burbujas subir. Se apaga sola (FarmToys.BUBBLES.activeMs).
+    // Las juguetonas que están cerca (ésta incluida) revientan las que les pasan por delante.
+    function bubblesScript(v, now, sc) {
+      const m = toyOf('bubbleMachine'), A = CONFIG.activity.anticipateMs, p = v.pet.personality;
+      if (!m || !TOYS()) return null;
+      faceToward(v, m.x);
+      sc.steps.push({ at: now + A + 300, run: (t) => { faceToward(v, m.x); act(v, 'pet', 1, t); TOYS().startBubbles(m, t + 250); stats.toys.bubbles++; } });
+      if (p === 'jugueton') sc.steps.push({ at: now + A + 2400, run: (t) => act(v, 'celebrate', 1, t) });
+      sc.steps.push({ at: now + A + CONFIG.toys.bubbles.watchMs, run: (t) => finale(v, sc, t) });
+      sc.steps.sort((x, y) => x.at - y.at);
+      sc.kind = 'bubbles';
+      return sc;
+    }
+    // Xilófono: como el muñeco de entrenamiento (mismos pasos: anticipación, golpes con pausa, reacción), pero cada golpe
+    // enciende una barra y suena su nota. La juguetona toca al azar; las demás, un pedacito de melodía. Al terminar,
+    // el instrumento descansa (cooldownMs): mientras tanto nadie lo elige.
+    function xylophoneScript(v, now, sc) {
+      const x = toyOf('xylophone'), C = CONFIG.toys.xylophone, A = CONFIG.activity.anticipateMs, p = v.pet.personality;
+      if (!x || !TOYS()) return null;
+      faceToward(v, x.x);
+      const n = Math.round(span(C.strikes[p] || [2, 3])), tune = C.tunes[p], start = Math.floor(rnd() * 4);
+      const step = (ms, run) => sc.steps.push({ at: now + ms, run });
+      step(A, (t) => react(v, 'note', t));
+      for (let i = 0; i < n; i++) {
+        step(A + 600 + i * C.gapMs, (t) => {
+          faceToward(v, x.x);
+          act(v, 'pet', 1, t);
+          const hit = t + C.contactMs, bar = tune ? tune[i % tune.length] : 1 + ((start + Math.floor(rnd() * 4)) % 4);
+          TOYS().strike(x, bar, hit);
+          cue(sc, `xylophone${bar}`, hit, x.x, x.y);
+          stats.toys.notes++;
+        });
+      }
+      const end = A + 600 + (n - 1) * C.gapMs + 900;
+      x.readyAt = now + end + C.cooldownMs; // la pausa del instrumento (la ve allPois)
+      step(end, (t) => finale(v, sc, t));
+      sc.steps.sort((a, b) => a.at - b.at);
+      sc.kind = 'xylophone';
+      stats.toys.xylophone++;
+      return sc;
+    }
+    // Almohadón hongo: se acomoda encima (se hunde mientras está: la ocupación la lleva update) y descansa, con el mismo
+    // sonido suave de tela que la manta. Es de todas: no es la cama de nadie.
+    function cushionScript(v, now, sc) {
+      const c = toyOf('mushroomCushion'), A = CONFIG.activity.anticipateMs;
+      if (!c || !TOYS()) return null;
+      sc.steps.push({ at: now + A, run: (t) => cue(sc, 'matSettle', t, c.x, c.y) });
+      sc.steps.push({ at: now + A + 3400, run: (t) => finale(v, sc, t) });
+      sc.kind = 'cushion';
+      stats.toys.cushion++;
       return sc;
     }
 
@@ -1714,8 +1954,21 @@
     // Avanza a todas las mascotas (una vez por render, con el `now` y `dt` del render).
     function update(views, now, dt) {
       allViews = views;
+      clock = now;
+      // (v1.18) El almohadón: ocupado mientras alguien está quieta encima (se hunde; al irse, agarrarlo o guardarlo, vuelve).
+      const cushion = toyOf('mushroomCushion');
+      if (cushion) cushion.occupied = views.some((o) => o.behavior && o.behavior.visit && o.behavior.visit.poi === TOY_POIS.mushroomCushion && o.behavior.visit.phase === 'stay');
       // (v1.14) Lo que se mueve solo (la pelota rodando) avanza con el mismo reloj; al detenerse se guarda.
-      if (toys.length && TOYS()) for (const ev of TOYS().update(toys, now)) if (ev.type === 'stopped') toyMoved(ev.toy);
+      // (v1.18) También las burbujas (las juguetonas cerca las revientan) y las campanitas con el viento: la granja suena.
+      if (toys.length && TOYS()) {
+        const env = { pets: views.map((o) => ({ id: o.pet.id, x: o.agent.x, y: o.agent.y, playful: o.pet.personality === 'jugueton' && !o.held })), gust: opts.gust || null };
+        for (const ev of TOYS().update(toys, now, env)) {
+          if (ev.type === 'stopped') { toyMoved(ev.toy); continue; }
+          if (ev.type === 'pop') stats.toys.pops++;
+          if (ev.type === 'chime') stats.toys.chimes++;
+          if (opts.onToyEvent) { try { opts.onToyEvent(ev); } catch { /* el sonido nunca corta el juego */ } }
+        }
+      }
       for (const v of views) {
         const st = state(v, now);
         // (v1.13) Recién despierta: el temperamento la deja un rato más tranquila.
@@ -1843,8 +2096,12 @@
       matList = m || [];
       MAT_POI.spots = matList.map((x) => x.slot);
       if (MAT_POI.spots.length) { MAT_POI.x = MAT_POI.spots[0].x; MAT_POI.y = MAT_POI.spots[0].y; }
-      pois = MAT_POI.spots.length ? basePois.concat([MAT_POI]) : basePois;
+      rebuildPois();
     }
+    // (v1.17) Terminales digitales (world/worldTerminals.js): un lugar por terminal ya materializada, para mirarla.
+    let terminalPois = [];
+    function setTerminals(list) { terminalPois = list || []; rebuildPois(); }
+    function rebuildPois() { pois = basePois.concat(MAT_POI.spots.length ? [MAT_POI] : [], terminalPois); }
 
     // ---- Juguetes (v1.14) ----
     // Cada juguete de la granja (world/farmToys.js) es un lugar más, con sus puntos de uso calculados desde
@@ -1852,6 +2109,7 @@
     // distancia que pide la etapa de la mascota; el peluche y el molinillo, a los costados. La pelota y el
     // muñeco los usa una sola mascota a la vez (single). La canasta es decoración (no es un lugar).
     let toys = [], matList = [];
+    let clock = 0; // (v1.18) la hora del último update (la pausa del xilófono)
     const TOYS = () => window.FarmToys;
     const toyOf = (kind) => toys.find((t) => t.kind === kind) || null;
     // (v1.16) La anomalía en espera cuenta como un juguete más para la pelota (no rueda ni para encima).
@@ -1870,7 +2128,14 @@
       plush: toyPoi('plush', { id: 'peluche', name: 'Peluche', activity: 'plush', stayMs: [9000, 16000] }),
       pinwheel: toyPoi('pinwheel', { id: 'molinillo', name: 'Molinillo', activity: 'pinwheel', stayMs: [7000, 12000] }),
       basket: toyPoi('basket', { id: 'canasta', name: 'Canasta', activity: 'basket', stayMs: [7000, 12000] }), // (v1.15)
-      dummy: toyPoi('dummy', { id: 'muneco', name: 'Muñeco de entrenamiento', activity: 'training', stayMs: [10000, 16000], single: true })
+      dummy: toyPoi('dummy', { id: 'muneco', name: 'Muñeco de entrenamiento', activity: 'training', stayMs: [10000, 16000], single: true }),
+      // (v1.18) Los juguetes del Bosque de Datos (los adornos no tienen lugar: nadie los usa). El xilófono, en su pausa,
+      // no se elige (ready).
+      rubberDuck: toyPoi('rubberDuck', { id: 'patito', name: 'Pato de goma', activity: 'duck', stayMs: [7000, 11000] }),
+      bubbleMachine: toyPoi('bubbleMachine', { id: 'burbujas', name: 'Máquina de burbujas', activity: 'bubbles', stayMs: [8000, 12000], single: true }),
+      xylophone: toyPoi('xylophone', { id: 'xilofono', name: 'Xilófono', activity: 'xylophone', stayMs: [7000, 10000], single: true,
+        ready: () => { const t = toyOf('xylophone'); return !t || !(t.readyAt > clock); } }),
+      mushroomCushion: toyPoi('mushroomCushion', { id: 'almohadon', name: 'Almohadón hongo', activity: 'cushion', stayMs: [12000, 20000], single: true })
     };
     // La pelota está en un juego de a dos (encuentro 'ball').
     const ballInGame = () => [...encounters].some((e) => e.game);
@@ -1919,7 +2184,7 @@
     // Todos los lugares: los del mapa, las mantas y los juguetes que se pueden usar ahora.
     function allPois() {
       if (!toys.length || !TOYS()) return pois;
-      return pois.concat(Object.values(TOY_POIS).filter((p) => toyOf(p.toy) && p.spots.length));
+      return pois.concat(Object.values(TOY_POIS).filter((p) => toyOf(p.toy) && (!p.ready || p.ready()) && p.spots.length));
     }
     function setToys(list) { toys = list || []; for (const k of Object.keys(spotCache)) delete spotCache[k]; }
     // La pelota se movió sola (terminó de rodar): la granja guarda su lugar.
@@ -2003,11 +2268,13 @@
     // Si quiere usarlo pero no hay camino ni lugar libre, reacciona. Cooldown por mascota (también para las que
     // ignora) y tope de respuestas visibles (use + react) por evento. Devuelve cuántas hubo de cada una.
     const lastDropAt = {}; // por tipo de juguete
-    const DROP_POI = { ball: 'pelota', plush: 'peluche', pinwheel: 'molinillo', dummy: 'muneco', basket: 'canasta' };
+    const DROP_POI = { ball: 'pelota', plush: 'peluche', pinwheel: 'molinillo', dummy: 'muneco', basket: 'canasta',
+      rubberDuck: 'patito', bubbleMachine: 'burbujas', xylophone: 'xilofono', mushroomCushion: 'almohadon' }; // (v1.18)
     function toyDropped(t, views, now) {
       const D = CONFIG.drop, dist = (v) => Math.hypot(v.agent.x - t.x, v.agent.y - t.y);
       const out = { use: 0, react: 0, ignore: 0 };
       if (!t || !TOYS()) return out;
+      if (TOYS().categoryOf && TOYS().categoryOf(t.kind) === 'decor') return out; // (v1.18) un adorno: nadie reacciona
       stats.toys.drops++;
       const near = views.filter((v) => {
         const st = state(v, now);
@@ -2058,13 +2325,14 @@
     // suelo, con el paso libre hasta ella. No entra en las visitas al azar: sólo se va a investigar (investigate).
     // anomaly: { id, kind, x, y, busy } o null (la pone la granja con setAnomaly). busy: ya se reconstruye.
     let anomaly = null;
-    const ANOMALY_POI = { id: 'anomalia', name: 'Anomalía', zone: 'pradera', activity: 'anomaly', stayMs: CONFIG.discovery.stayMs, single: true, anomaly: true };
+    const MAIN_ZONE = (nav.map && nav.map.mainZone) || 'pradera'; // (v1.17) el suelo principal del lugar
+    const ANOMALY_POI = { id: 'anomalia', name: 'Anomalía', zone: MAIN_ZONE, activity: 'anomaly', stayMs: CONFIG.discovery.stayMs, single: true, anomaly: true };
     Object.defineProperty(ANOMALY_POI, 'x', { get: () => (anomaly ? anomaly.x : 0) });
     Object.defineProperty(ANOMALY_POI, 'y', { get: () => (anomaly ? anomaly.y : 0) });
     Object.defineProperty(ANOMALY_POI, 'spots', { get: () => {
       if (!anomaly) return [];
       return [-1, 1].map((side) => ({ x: anomaly.x + side * 20, y: anomaly.y + 1, side, exact: true }))
-        .filter((s) => nav.walkable(s.x, s.y, 'pradera') && nav.segmentClear(s.x, s.y, anomaly.x, anomaly.y, ['pradera']));
+        .filter((s) => nav.walkable(s.x, s.y, MAIN_ZONE) && nav.segmentClear(s.x, s.y, anomaly.x, anomaly.y, [MAIN_ZONE]));
     } });
     function setAnomaly(a) {
       const prev = anomaly;
@@ -2159,7 +2427,7 @@
       return sc;
     }
 
-    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats,
+    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, setTerminals, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats,
       temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
       setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS, // (v1.14)
       setAnomaly, anomalyPoi: ANOMALY_POI, get anomaly() { return anomaly; } }; // (v1.16)

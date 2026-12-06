@@ -5,6 +5,8 @@
 //   (world desde v1.6; audio desde v1.6.2, que reemplaza a music: { volume } de v1.6.1)
 //   props: { basket: { x, y }, ball: { state, x?, y? }, … } (v1.14; estados desde v1.16, ver normalizeProps)
 //   discovery: { simMs, nextAt, anomaly } (v1.16, ver normalizeDiscovery)
+//   horizons: { highest, unlocked, shown, travel } (v1.17, progreso del mundo: ver core/horizons.js)
+//   forest: { simMs, nextAt, anomaly } (v1.18, descubrimientos del Bosque de Datos: ver world/forestDiscovery.js)
 //
 // `id` es estable ("p1", "p2"…) y `num` es el número visible para distinguir dos de la misma
 // especie. El reloj offline es uno solo para toda la granja (lastSaved).
@@ -216,7 +218,10 @@ function normalizeWorld(w) {
 // La canasta no se descubre: sigue siendo { x, y }. Lo que sólo vive en el juguete (rodar, golpe, arrastre)
 // sigue sin guardarse. El progreso es de la granja, no de una mascota: renacer, evolucionar o la Jogress no lo
 // tocan (sólo cambian farm.pets).
-const TOY_KINDS = ["ball", "plush", "pinwheel", "dummy"]; // los que se descubren (en orden de la canasta)
+// (v1.18) Más los del Bosque de Datos (world/forestDiscovery.js: se encuentran allá y van a la canasta de casa): cuatro
+// juguetes y cuatro adornos. Una partida de antes los recibe sin descubrir (nunca regalados).
+const TOY_KINDS = ["ball", "plush", "pinwheel", "dummy",
+  "rubberDuck", "bubbleMachine", "xylophone", "mushroomCushion", "wildMushrooms", "dataCrystals", "forestLantern", "windChimes"]; // los que se descubren (en orden de la canasta)
 // Juguetes que toda granja de antes de v1.16 ya tenía: v1.14 y v1.15 colocaban los cuatro siempre, en
 // cualquier partida, aunque su lugar no estuviera guardado (assignToys los ponía al entrar). Una partida
 // vieja los conserva todos; un juguete que se agregue después no está en esta lista y queda sin descubrir.
@@ -259,6 +264,17 @@ function normalizeDiscovery(d, props) {
   return out;
 }
 const isLegacyFarm = (raw) => !(raw && raw.discovery && typeof raw.discovery === "object" && !Array.isArray(raw.discovery));
+// (v1.17) Horizontes: se normalizan en core/horizons.js (sin ese módulo, p. ej. en pruebas de Node que no lo
+// cargan, se conserva tal cual: nunca se pierde lo desbloqueado).
+function normalizeHorizons(h, raw) {
+  if (window.Horizons) return window.Horizons.normalize(h, raw);
+  return h && typeof h === "object" && !Array.isArray(h) ? h : undefined;
+}
+// (v1.18) Bosque de Datos: su reloj y su anomalía (world/forestDiscovery.js); sin el módulo, se conserva tal cual.
+function normalizeForest(f, props) {
+  if (window.ForestDiscovery) return window.ForestDiscovery.normalize(f, props);
+  return f && typeof f === "object" && !Array.isArray(f) ? f : undefined;
+}
 
 // Valida y completa una granja leída del guardado (ids únicos, máximo MAX_PETS, activa válida).
 function normalizeFarm(raw) {
@@ -268,6 +284,10 @@ function normalizeFarm(raw) {
   // (v1.16) Sin `discovery`: partida de antes de los descubrimientos (conserva sus juguetes, ver normalizeProps).
   const props = normalizeProps(raw.props, isLegacyFarm(raw));
   const farm = { version: 2, pets: [], activePetId: null, nextNum: 1, lastSaved: raw.lastSaved || Date.now(), world: normalizeWorld(raw.world), linesChecked: raw.linesChecked === true, jogressSeen: seen, props, discovery: normalizeDiscovery(raw.discovery, props) };
+  const horizons = normalizeHorizons(raw.horizons, raw);
+  if (horizons) farm.horizons = horizons;
+  const forest = normalizeForest(raw.forest, props); // (v1.18)
+  if (forest) farm.forest = forest;
   for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_PETS)) {
     const pet = migrate(p);
     if (!pet.id || farm.pets.some((q) => q.id === pet.id)) pet.id = null;
@@ -289,7 +309,12 @@ function farmFromSinglePet(old) {
   const pet = Object.assign(migrate(old), { id: "p1", num: 1 });
   ensurePersonality(pet);
   const props = normalizeProps({}, true); // (v1.16) partida vieja: con sus juguetes
-  return { version: 2, pets: [pet], activePetId: "p1", nextNum: 2, lastSaved: old.lastSaved || Date.now(), world: {}, props, discovery: normalizeDiscovery(null, props) };
+  const farm = { version: 2, pets: [pet], activePetId: "p1", nextNum: 2, lastSaved: old.lastSaved || Date.now(), world: {}, props, discovery: normalizeDiscovery(null, props) };
+  const horizons = normalizeHorizons(null, farm); // (v1.17) la etapa de esa mascota
+  if (horizons) farm.horizons = horizons;
+  const forest = normalizeForest(null, props); // (v1.18)
+  if (forest) farm.forest = forest;
+  return farm;
 }
 
 // (v1.16) Granja nueva: la canasta (que la granja coloca al entrar) y ningún juguete descubierto.
@@ -347,6 +372,8 @@ function loadFarm() {
   const delta = Date.now() - (farm.lastSaved || Date.now());
   loadFarm.offlineEvents = {};
   for (const pet of farm.pets) loadFarm.offlineEvents[pet.id] = window.PetCore.applyOffline(pet, delta);
+  // (v1.17) Lo que evolucionó con la app cerrada también cuenta; una visita que ya no vale vuelve a casa.
+  if (window.Horizons) { window.Horizons.record(farm); window.Horizons.checkTravel(farm); }
   current = farm;
   return farm;
 }

@@ -84,14 +84,15 @@
   const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return (h ^ (h >>> 16)) >>> 0; };
   // Ancla de cada bicho durante un ciclo: se elige al empezar entre las que se ven (así aparecen
   // donde mira el jugador) y no cambia hasta que se apaga, aunque la cámara se mueva.
-  const anchorMemo = new Map(); // "tipo:lugar" → { cycle, anchor }
+  // (v1.18) view.anchors: las de otro lugar (el Bosque de Datos); sin eso, las de la granja.
+  const anchorMemo = new Map(); // "tipo:lugar" → { cycle, anchor, list }
   function anchorFor(kind, slot, cycle, h, t) {
-    const key = `${kind}:${slot}`, m = anchorMemo.get(key);
-    if (m && m.cycle === cycle) return m.anchor;
-    const near = FIREFLY_ANCHORS.filter(([x, y]) => t.seen(x - 10, y - 10, 20, 20));
-    const pool = near.length ? near : FIREFLY_ANCHORS;
+    const list = t.anchors || FIREFLY_ANCHORS, key = `${kind}:${slot}`, m = anchorMemo.get(key);
+    if (m && m.cycle === cycle && m.list === list) return m.anchor;
+    const near = list.filter(([x, y]) => t.seen(x - 10, y - 10, 20, 20));
+    const pool = near.length ? near : list;
     const anchor = pool[h % pool.length];
-    anchorMemo.set(key, { cycle, anchor });
+    anchorMemo.set(key, { cycle, anchor, list });
     return anchor;
   }
 
@@ -190,6 +191,7 @@
     const { camX, camY, scale } = view;
     const vw = view.width / scale, vh = view.height / scale;
     return {
+      anchors: view.anchors && view.anchors.length ? view.anchors : null,
       seen: (x, y, w, h) => x < camX + vw && x + w > camX && y < camY + vh && y + h > camY,
       sx: (x) => (x - camX) * scale,
       sy: (y) => (y - camY) * scale,

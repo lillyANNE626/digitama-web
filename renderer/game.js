@@ -57,6 +57,12 @@
   // timer, de lo que pasó con la app cerrada o del panel admin.
   engine.onNotify((handler, byPet) => {
     if (handler === 'onStateChange' && byPet && Object.values(byPet).some((e) => Array.isArray(e) && e.includes('evolved'))) audio.play('evolve');
+    // (v1.17) Hitos del mundo: en cada cambio de estado (timer, panel admin, lo que pasó con la app cerrada) se
+    // registra la etapa más alta; un destino nuevo se guarda ya. La granja materializa su terminal cuando la ve.
+    if (handler === 'onStateChange' && window.Horizons) {
+      const fresh = window.Horizons.record(farm), back = window.Horizons.checkTravel(farm);
+      if (fresh.length || back) GS.saveFarm();
+    }
   });
 
   engine.setScreen('farm');
@@ -73,6 +79,8 @@
     // (v1.16) Descubrimientos: el reloj de simulación activa avanza con el mismo timer y la misma velocidad que
     // PetCore (con la app cerrada o en pausa, no). La granja hace aparecer la anomalía cuando toca (onStateChange).
     if (window.FarmDiscovery) window.FarmDiscovery.advance(farm, TICK_SECONDS * 1000 * sim.speed);
+    // (v1.18) El reloj del Bosque de Datos: sólo mientras una mascota está de visita allá.
+    if (window.ForestDiscovery) window.ForestDiscovery.tick(farm, TICK_SECONDS * 1000 * sim.speed);
     // (v1.12) Acciones visuales de mascotas que ya no están (quitadas, Jogress): fuera del registro.
     if (window.SharedActions) window.SharedActions.prune(farm.pets.map((p) => p.id));
     for (const [id, events] of Object.entries(byPet)) console.log(`[pet ${id}]`, events.join(', '));
