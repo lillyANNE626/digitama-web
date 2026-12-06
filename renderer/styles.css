@@ -217,7 +217,11 @@ html.web[data-phase=night]{--glow:#6a7bff52;--rim:#7d8cff85;}
    no hay data-farm y el borde vuelve al color del momento del día. Va después de data-phase. */
 html.web[data-farm=warn]{--rim:#ffc24da8;}
 html.web[data-farm=alert]{--rim:#ff3d5cc8;}
-html.web #frame{filter:drop-shadow(0 12px 28px #000000b3) drop-shadow(0 0 22px var(--rim));}
+/* (v1.19.1) La sombra y el brillo del marco: un box-shadow detrás (se pinta una vez y queda en caché), no un
+   filter: drop-shadow sobre el marco, que el navegador volvía a aplicar en cada cuadro del canvas (~3× más GPU). Bajo
+   un desenfoque de 22–28 px, un cuadrado redondeado se ve igual que el contorno del marco. */
+html.web body::before{content:'';position:absolute;left:-14px;top:-14px;width:388px;height:388px;border-radius:22px;
+  pointer-events:none;z-index:-1;box-shadow:0 12px 28px #000000b3,0 0 22px var(--rim);}
 @media (prefers-reduced-motion:reduce){html.web{transition:none;}}
 /* El juego sube 15 px (la mitad de Platform.FOOTER) para dejar lugar al pie. */
 html.web body{left:50%;top:50%;margin:0;transform:translate(-50%,calc(-50% - 15px)) scale(var(--stage-scale,1));overflow:visible;}
