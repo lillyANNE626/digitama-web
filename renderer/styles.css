@@ -115,6 +115,9 @@ button,.no-drag{-webkit-app-region:no-drag;}
 #home-btn:hover{background:#1b2c44;color:#fff;}
 #trail-btn{position:absolute;top:6px;left:78px;z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:var(--ui-cyan);}
 #trail-btn:hover{background:#1b2c44;color:#fff;}
+/* (v1.20) Mirar la otra granja y mudarse: a la derecha de los de siempre (left lo pone la granja) */
+#farm-btn,#move-btn{position:absolute;top:6px;left:78px;z-index:10;padding:8px;background:#101b2be6;border:1px solid #8bd4d633;border-radius:8px;color:var(--ui-cyan);}
+#farm-btn:hover,#move-btn:hover{background:#1b2c44;color:#fff;}
 #terminal-panel{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:11;width:236px;box-sizing:border-box;padding:7px 8px 8px;
   background:linear-gradient(180deg,#14233aF5,#0e1828F5);border:1px solid #7ff6ff4d;border-radius:10px;box-shadow:0 8px 24px #000a,inset 0 1px 0 #ffffff14;
   color:var(--ui-ink);font:11px system-ui;animation:panel-in .14s ease-out;}

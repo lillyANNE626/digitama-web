@@ -2,7 +2,7 @@
 //
 // La etapa más alta que alcanzó alguna vez cualquier Digimon del jugador desbloquea, para siempre, un destino:
 //   Champion → Bosque de Datos (data_forest): se puede visitar.
-//   Ultimate → Granja de la Frontera (frontier_farm): queda registrado; todavía no existe (versión futura).
+//   Ultimate → Granja Pradera (frontier_farm): (v1.20) una segunda granja residencial, con lugar para dos más.
 //   Mega     → destino especial (special): igual, registrado y sin contenido todavía.
 // Alcanzar una etapa más alta cumple también las anteriores. Nada lo deshace: renacer, morir, evolucionar, la
 // Jogress o quitar una mascota sólo cambian farm.pets; farm.horizons sólo crece.
@@ -26,6 +26,12 @@
 // Jogress o un despertar ya anunciados (farm.jogressSeen: sólo se marcan con mascotas en Mega). No se inventa
 // nada más: con una mascota que renació, lo que alcanzó la anterior no se puede saber y no cuenta.
 //
+// (v1.20, A Second Home) Granjas residenciales: 'home' (la DigiFarm, siempre) y 'frontier_farm' (la Granja Pradera,
+// desde Ultimate). Cada mascota vive en una (pet.homeFarm; sin él, la DigiFarm) y ese es su hogar: allí tiene su cama
+// y allí vuelve. `away` sigue diciendo "no está en su casa": una de la Pradera que visita la DigiFarm tiene
+// { area: 'home' }. Lugar por granja (FARM_SLOTS): 4 en la DigiFarm y 2 en la Pradera; cuentan sus residentes, estén
+// donde estén (de visita no libera su lugar).
+//
 // Lógica pura (sin DOM): la usan state.js al cargar, game.js en cada cambio de estado y las pruebas de Node.
 (function () {
   const STAGES = ['Digitama', 'Baby I', 'Baby II', 'Rookie', 'Champion', 'Ultimate', 'Mega'];
@@ -37,10 +43,17 @@
   // playable: se puede viajar en esta versión. Los otros dos tienen su terminal, pero avisan que no están listos.
   const AREAS = {
     data_forest: { milestone: 'champion', playable: true, sections: ['clearing', 'riverside'] },
-    frontier_farm: { milestone: 'ultimate', playable: false },
+    frontier_farm: { milestone: 'ultimate', playable: true, residential: true }, // (v1.20) la Granja Pradera
     special: { milestone: 'mega', playable: false }
   };
   const AREA_IDS = MILESTONES.map((m) => m.area);
+  // (v1.20) Las granjas donde se puede vivir, y cuántas residentes admite cada una.
+  const FARMS = ['home', 'frontier_farm'];
+  const FARM_SLOTS = { home: 4, frontier_farm: 2 };
+  const homeOf = (pet) => (pet && pet.homeFarm === 'frontier_farm' ? 'frontier_farm' : 'home');
+  const isFarm = (area) => FARMS.includes(area);
+  // Si se puede estar en un lugar con lo desbloqueado: la DigiFarm siempre; el resto, si se juega y está abierto.
+  const reach = (area, unlockedList) => area === 'home' || (!!AREAS[area] && AREAS[area].playable && unlockedList.includes(area));
 
   const rank = (stage) => STAGES.indexOf(stage);
   // La etapa de una mascota: la de su especie en el árbol (la que manda), o la guardada si la especie no está.
@@ -79,9 +92,13 @@
     const all = sortAreas([...new Set(unlocked.concat(areasFor(highest)))]);
     const out = { highest, unlocked: all, shown: sortAreas([...new Set(shown)].filter((a) => all.includes(a))), away: {}, trips: normalizeTrips(src && src.trips) };
     // (v1.19) Dónde está cada una. Lo inválido se descarta (esa mascota queda en casa, en su lugar de siempre).
+    const rawPets = rawFarm && Array.isArray(rawFarm.pets) ? rawFarm.pets : [];
     const add = (t, id) => {
       const pet = typeof id === 'string' ? id : t && t.pet;
-      if (!t || typeof t !== 'object' || typeof pet !== 'string' || out.away[pet] || !AREAS[t.area] || !AREAS[t.area].playable || !all.includes(t.area)) return;
+      if (!t || typeof t !== 'object' || typeof pet !== 'string' || out.away[pet] || !reach(t.area, all)) return;
+      // (v1.20) "De visita" en su propia casa no es una visita: queda en casa.
+      const rp = rawPets.find((p) => p && p.id === pet);
+      if (rp && homeOf(rp) === t.area) return;
       const r = { pet, area: t.area };
       if (sectionsOf(t.area).includes(t.section) && t.section !== sectionsOf(t.area)[0]) r.section = t.section; // (v1.18)
       if (Number.isFinite(t.x) && Number.isFinite(t.y)) { r.x = t.x; r.y = t.y; if (typeof t.zone === 'string') r.zone = t.zone; }
@@ -126,6 +143,43 @@
   }
 
   const unlocked = (farm, area) => !!(farm && farm.horizons && farm.horizons.unlocked.includes(area));
+  // (v1.20) Si se puede ir a un lugar ahora (la DigiFarm siempre).
+  const reachable = (farm, area) => reach(area, (farm && farm.horizons && farm.horizons.unlocked) || []);
+  // ---- Residencia (v1.20) ----
+  // Lugar de una granja: el suyo si está abierta (la Pradera, desde Ultimate), 0 si no.
+  const capacityOf = (farm, id) => (isFarm(id) && reachable(farm, id) ? FARM_SLOTS[id] : 0);
+  const residentsOf = (farm, id) => ((farm && farm.pets) || []).filter((p) => homeOf(p) === id);
+  const roomIn = (farm, id) => capacityOf(farm, id) - residentsOf(farm, id).length;
+  // Muda a una mascota a otra granja (sólo el registro; quien la mueve en pantalla es farmScreen). Su lugar de ahora
+  // no cambia: si estaba en su casa vieja, queda "de visita" allí, camino a la nueva (homeward); si estaba de visita en
+  // la nueva, ya está en casa (su lugar de la visita pasa a ser su lugar de casa). La cama se reasigna en la nueva.
+  // { ok, why }: why 'same' | 'area' | 'full' | 'missing'.
+  function setHome(farm, petId, to) {
+    const h = ensure(farm), pet = (farm.pets || []).find((p) => p.id === petId);
+    if (!pet) return { ok: false, why: 'missing' };
+    const from = homeOf(pet);
+    if (!isFarm(to) || !reachable(farm, to)) return { ok: false, why: 'area' };
+    if (from === to) return { ok: false, why: 'same' };
+    if (roomIn(farm, to) <= 0) return { ok: false, why: 'full' };
+    const t = h.away[petId];
+    if (!t) {
+      // En su casa vieja: queda allá de visita, en su lugar de siempre, y vuelve caminando a la nueva.
+      const r = { pet: petId, area: from, homeward: true };
+      if (Number.isFinite(pet.farmX) && Number.isFinite(pet.farmY)) { r.x = pet.farmX; r.y = pet.farmY; if (typeof pet.farmZone === 'string') r.zone = pet.farmZone; }
+      h.away[petId] = r;
+      pet.farmX = null; pet.farmY = null; pet.farmZone = null;
+    } else if (t.area === to) {
+      // Ya estaba de visita en la nueva: ahí se queda, ya en su casa.
+      pet.farmX = Number.isFinite(t.x) ? t.x : null; pet.farmY = Number.isFinite(t.y) ? t.y : null; pet.farmZone = typeof t.zone === 'string' ? t.zone : null;
+      delete h.away[petId];
+    } else {
+      // De visita en otro lado: sigue allá; cuando vuelva, vuelve a la nueva. Su lugar de casa viejo no sirve.
+      pet.farmX = null; pet.farmY = null; pet.farmZone = null;
+    }
+    pet.homeFarm = to;
+    pet.bed = null;
+    return { ok: true, from };
+  }
   const playable = (area) => !!(AREAS[area] && AREAS[area].playable);
   // Terminales desbloqueadas que todavía no se materializaron (en orden).
   const pendingShow = (farm) => { const h = ensure(farm); return h.unlocked.filter((a) => !h.shown.includes(a)); };
@@ -168,9 +222,10 @@
   // (world/excursions.js). Una que ya está de visita no vuelve a salir: why 'away'.
   function startTravel(farm, petId, area, opts) {
     const h = ensure(farm), pet = (farm.pets || []).find((p) => p.id === petId);
-    if (!playable(area) || !h.unlocked.includes(area)) return { ok: false, why: 'area' };
+    if (!reach(area, h.unlocked)) return { ok: false, why: 'area' };
     const why = cannotTravel(pet);
     if (why) return { ok: false, why };
+    if (homeOf(pet) === area) return { ok: false, why: 'home' }; // (v1.20) a su propia casa no se "va de visita"
     if (h.away[petId]) return { ok: false, why: 'away' };
     const r = { pet: petId, area };
     if (opts && opts.auto) { r.auto = true; if (Number.isFinite(opts.until)) r.until = opts.until; }
@@ -192,7 +247,7 @@
     for (const [id, t] of Object.entries(h.away)) {
       const pet = (farm.pets || []).find((p) => p.id === id);
       const why = cannotTravel(pet);
-      if (!pet || (why && why !== 'sleeping') || !playable(t.area) || !h.unlocked.includes(t.area)) { delete h.away[id]; changed = true; }
+      if (!pet || (why && why !== 'sleeping') || !reach(t.area, h.unlocked) || homeOf(pet) === t.area) { delete h.away[id]; changed = true; }
     }
     return changed;
   }
@@ -206,13 +261,18 @@
     return ids.length ? awayMap(farm)[ids[0]] : null;
   }
   const travellerId = (farm) => { const t = travel(farm); return t ? t.pet : null; };
-  // Dónde está de verdad: { area: 'home' } o { area, section }.
-  function placeOf(farm, petId) { const t = awayOf(farm, petId); return t ? { area: t.area, section: secOf(t) } : { area: 'home', section: null }; }
+  // Dónde está de verdad: { area, section } (en casa: su granja, section null).
+  function placeOf(farm, petId) {
+    const t = awayOf(farm, petId);
+    if (t) return { area: t.area, section: secOf(t) };
+    return { area: homeOf(((farm && farm.pets) || []).find((p) => p.id === petId)), section: null };
+  }
 
   window.Horizons = {
     STAGES, MILESTONES, AREAS, AREA_IDS, rank, stageOf, highestOf, areasFor,
     normalize, normalizeTrips, ensure, record, unlocked, playable, pendingShow, markShown,
     cannotTravel, startTravel, endTravel, checkTravel, travel, travellerId, sectionsOf, sectionOf, moveSection,
-    awayOf, awayIds, placeOf
+    awayOf, awayIds, placeOf,
+    FARMS, FARM_SLOTS, homeOf, isFarm, reachable, capacityOf, residentsOf, roomIn, setHome // (v1.20)
   };
 })();

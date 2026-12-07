@@ -121,11 +121,15 @@
     props[kind] = { state: 'stored' };
     return true;
   }
-  function markPlaced(props, kind, x, y) {
+  // (v1.20) farmId: la granja donde queda (sin ella o 'home', la DigiFarm; 'frontier_farm' se guarda en el objeto).
+  function markPlaced(props, kind, x, y, farmId) {
     if (stateOf(props, kind) !== 'stored') return false;
     props[kind] = { state: 'placed', x: Math.round(x), y: Math.round(y) };
+    if (farmId === 'frontier_farm') props[kind].farm = farmId;
     return true;
   }
+  // (v1.20) Dónde está uno colocado: 'home' o 'frontier_farm' (null si no está colocado). Uno solo, en una sola granja.
+  const farmOf = (props, kind) => (stateOf(props, kind) !== 'placed' ? null : props[kind].farm === 'frontier_farm' ? 'frontier_farm' : 'home');
 
   // ---- Dibujo ----
   // Pseudoazar estable (los fragmentos no "saltan" entre frames).
@@ -324,7 +328,7 @@
 
   window.FarmDiscovery = {
     PACING, MATERIALIZE, RETRIEVE, STORE, ANOMALY, COLORS,
-    kinds, stateOf, ensure, undiscovered, counts, advance, schedule, due, pickKind, placeAnomaly, commit, markStored, markPlaced,
+    kinds, stateOf, ensure, undiscovered, counts, advance, schedule, due, pickKind, placeAnomaly, commit, markStored, markPlaced, farmOf,
     anomalyItem, fxItems, fxBusy, pruneFx, silhouette,
     registerSprite, spriteOf, draw: { px, core, fragments, ground, glitch, flash, burst } // (v1.17) para las terminales
   };

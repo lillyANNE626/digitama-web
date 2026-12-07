@@ -260,8 +260,9 @@
       if (Object.keys(s.calls || {}).length) flags.push(['call']);
       if (s.careMistakes) flags.push(['mistake', s.careMistakes]);
       // (v1.19) De visita: el sendero, y dónde está en el tooltip (los cuidados llegan igual, esté donde esté).
+      // (v1.20) El sendero sólo si está de visita (no si vive en la Granja Pradera); dónde está, si no es la DigiFarm.
       const fsx = window.farmScreen, loc = fsx && fsx.locOf && this.farm ? fsx.locOf(s.id) : 'home';
-      if (loc !== 'home') flags.unshift(['trail']);
+      if (window.Horizons && this.farm && window.Horizons.awayOf(this.farm, s.id)) flags.unshift(['trail']);
       this.statusFlags.innerHTML = flags.map(([icon, n]) => window.Icons.svg(icon, 12) + (n > 1 ? `<b>${n}</b>` : '')).join('');
       this.statusFlags.title = loc !== 'home' ? `${t('detail.where')}: ${t(`farm.where.${loc}`)}` : '';
       const speed = this.sim.speed > 1 ? ` ×${this.sim.speed}` : '';

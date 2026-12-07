@@ -271,6 +271,30 @@
       '.##ooo##.',
       '.#######.'
     ],
+    // (v1.20) Granjas: dos casitas (mirar la otra granja).
+    farms: [
+      '..#......',
+      '.###.....',
+      '#####.#..',
+      '.#o#.###.',
+      '.#o######',
+      '.....#o#.',
+      '.....#o#.',
+      '.........',
+      '#########'
+    ],
+    // (v1.20) Mudanza: una casa con una flecha (cambiar de granja).
+    move: [
+      '...#.....',
+      '..###....',
+      '.#####...',
+      '.#ooo#.#.',
+      '.#ooo#.##',
+      '.#ooo####',
+      '.......##',
+      '.......#.',
+      '.........'
+    ],
     // (v1.18) Sendero: un cartel con dos flechas (ir a la otra sección del bosque).
     trail: [
       '..#####..',

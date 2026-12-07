@@ -26,7 +26,11 @@ const IMPORT_BACKUP_KEY = "dwdsFarm_beforeImport";
 const SAVE_FORMAT = "digitamagochi-save";
 const SAVE_FORMAT_VERSION = 1;
 const MAX_IMPORT_BYTES = 1024 * 1024;
-const MAX_PETS = 4;
+const MAX_PETS = 4; // las residentes de la DigiFarm (v1.20: ver FARM_SLOTS)
+// (v1.20, A Second Home) Lugar por granja residencial (igual que Horizons.FARM_SLOTS): la DigiFarm 4 y la Granja
+// Pradera 2 (desde Ultimate). MAX_TOTAL: el total posible, el máximo de un guardado.
+const FARM_SLOTS = { home: 4, frontier_farm: 2 };
+const MAX_TOTAL = 6;
 // Rasgo de personalidad (v1.5): sólo cambia qué hace cada una en la granja (world/petBehavior.js),
 // no el balance. Es estable por mascota y se guarda con ella.
 const PERSONALITIES = ["curioso", "sociable", "tranquilo", "jugueton"];
@@ -130,6 +134,7 @@ const DEFAULT_STATE = (species = randomEgg()) => ({
   lastSocialAt: null,  // ageMinutes del último bonus social (ver PetCore.socialBonus)
   lastDropPlayAt: null, // (v1.19.1) ageMinutes del último vínculo por jugar con un juguete soltado (PetCore.playBond)
   bed: null,           // (v1.11) cama personal {x, y, color}; la asigna FarmProps.assignBeds
+  homeFarm: "home",    // (v1.20) su granja: "home" (la DigiFarm) o "frontier_farm" (la Granja Pradera)
   calls: {},
   lastSaved: Date.now()
 });
@@ -245,6 +250,8 @@ function normalizeProps(p, legacy) {
     // Sin estado pero con un lugar válido (datos editados a mano): estaba en la granja; nunca se "olvida".
     const st = v && typeof v === "object" && TOY_STATES.includes(v.state) ? v.state : xy(v) ? "placed" : "undiscovered";
     out[k] = st === "placed" ? (xy(v) ? { state: "placed", x: v.x, y: v.y } : { state: "placed" }) : { state: st };
+    // (v1.20) Colocado en la Granja Pradera (sin farm: en la DigiFarm). Sin lugar guardado, la Pradera lo coloca al entrar.
+    if (st === "placed" && v.farm === "frontier_farm") out[k].farm = "frontier_farm";
   }
   return out;
 }
@@ -277,7 +284,16 @@ function normalizeForest(f, props) {
   return f && typeof f === "object" && !Array.isArray(f) ? f : undefined;
 }
 
-// Valida y completa una granja leída del guardado (ids únicos, máximo MAX_PETS, activa válida).
+// (v1.20) Lugar de una granja en esta partida: el de FARM_SLOTS si está abierta (la Pradera, desde Ultimate).
+const farmOpen = (farm, id) => id === "home" || !!(farm && farm.horizons && Array.isArray(farm.horizons.unlocked) && farm.horizons.unlocked.includes(id));
+const capacityOf = (farm, id) => (FARM_SLOTS[id] && farmOpen(farm, id) ? FARM_SLOTS[id] : 0);
+const homeOf = (pet) => (pet && pet.homeFarm === "frontier_farm" ? "frontier_farm" : "home");
+const residentsOf = (farm, id) => ((farm && farm.pets) || []).filter((p) => homeOf(p) === id);
+const roomIn = (farm, id) => capacityOf(farm, id) - residentsOf(farm, id).length;
+
+// Valida y completa una granja leída del guardado (ids únicos, lugar por granja, activa válida).
+// (v1.20) Cada mascota con su granja (sin homeFarm o inválida: la DigiFarm). Si una granja tiene más de las que
+// admite, las que sobran pasan a la otra si hay lugar; si no, se descartan (como antes, más de MAX_PETS).
 function normalizeFarm(raw) {
   // jogressSeen (v1.10): parejas ya anunciadas como desbloqueadas (ver core/jogress.js). Ausente en
   // partidas anteriores: arranca vacío.
@@ -289,9 +305,14 @@ function normalizeFarm(raw) {
   if (horizons) farm.horizons = horizons;
   const forest = normalizeForest(raw.forest, props); // (v1.18)
   if (forest) farm.forest = forest;
-  for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_PETS)) {
+  for (const p of (Array.isArray(raw.pets) ? raw.pets : []).slice(0, MAX_TOTAL)) {
     const pet = migrate(p);
     if (!pet.id || farm.pets.some((q) => q.id === pet.id)) pet.id = null;
+    let home = homeOf(pet);
+    if (roomIn(farm, home) <= 0) home = ["home", "frontier_farm"].find((f) => roomIn(farm, f) > 0);
+    if (!home) continue;
+    if (home !== homeOf(pet)) { pet.farmX = null; pet.farmY = null; pet.farmZone = null; pet.bed = null; }
+    pet.homeFarm = home;
     farm.pets.push(pet);
   }
   const nums = farm.pets.map((p) => Number(p.num) || 0);
@@ -303,6 +324,8 @@ function normalizeFarm(raw) {
   if (!farm.pets.length) farm.pets.push(newPet(farm));
   farm.pets.forEach(ensurePersonality);
   farm.activePetId = farm.pets.some((p) => p.id === raw.activePetId) ? raw.activePetId : farm.pets[0].id;
+  // (v1.20) Una visita a la que ahora es su casa (o a un lugar cerrado) ya no es una visita.
+  if (farm.horizons && window.Horizons) window.Horizons.checkTravel(farm);
   return farm;
 }
 
@@ -429,12 +452,12 @@ function parseSave(text) {
   else if (typeof raw.species === "string") pets = [raw]; // dwdsPet (v1.3)
   else return { ok: false, error: saveError("save.err.noPetsInFile") };
   if (!pets.length) return { ok: false, error: saveError("save.err.noPets") };
-  if (pets.length > MAX_PETS) return { ok: false, error: saveError("save.err.tooMany", { max: MAX_PETS }) };
+  if (pets.length > MAX_TOTAL) return { ok: false, error: saveError("save.err.tooMany", { max: MAX_TOTAL }) };
   for (const [i, p] of pets.entries()) {
     if (!p || typeof p !== "object" || Array.isArray(p)) return { ok: false, error: saveError("save.err.badPet", { n: i + 1 }) };
     if (typeof p.species !== "string" || !p.species) return { ok: false, error: saveError("save.err.noSpecies", { n: i + 1 }) };
     for (const k of NUMERIC) if (k in p && p[k] !== null && !Number.isFinite(p[k])) return { ok: false, error: saveError("save.err.badValue", { n: i + 1, key: k }) };
-    for (const k of ["id", "personality", "farmZone"]) if (k in p && p[k] !== null && typeof p[k] !== "string") return { ok: false, error: saveError("save.err.badValue", { n: i + 1, key: k }) };
+    for (const k of ["id", "personality", "farmZone", "homeFarm"]) if (k in p && p[k] !== null && typeof p[k] !== "string") return { ok: false, error: saveError("save.err.badValue", { n: i + 1, key: k }) };
   }
   let farm;
   try {
@@ -499,11 +522,14 @@ function setActivePet(id, farm) {
   if (farm.pets.some((p) => p.id === id)) farm.activePetId = id;
 }
 
-// Nueva mascota: un huevo de una línea al azar. null si ya hay MAX_PETS.
-function addPet(farm) {
+// Nueva mascota: un huevo de una línea al azar, residente de homeFarm (v1.20; sin ella, la DigiFarm). null si esa
+// granja no tiene lugar (o todavía no está abierta).
+function addPet(farm, homeFarm) {
   farm = farm || current;
-  if (farm.pets.length >= MAX_PETS) return null;
+  const home = homeFarm === "frontier_farm" ? "frontier_farm" : "home";
+  if (roomIn(farm, home) <= 0) return null;
   const pet = newPet(farm);
+  pet.homeFarm = home;
   pet.personality = randomPersonality(farm);
   farm.pets.push(pet);
   saveFarm(farm);
@@ -533,7 +559,7 @@ function setPersonality(pet, trait) {
 // Reinicia una mascota en el mismo objeto (las pantallas comparten la referencia).
 // Conserva su identidad (con su rasgo) y su lugar en la granja.
 function newGame(s) {
-  const keep = { id: s.id, num: s.num, generation: (s.generation || 1) + 1, farmX: s.farmX, farmY: s.farmY, farmZone: s.farmZone, evoLocked: s.evoLocked, personality: s.personality, bed: s.bed || null };
+  const keep = { id: s.id, num: s.num, generation: (s.generation || 1) + 1, farmX: s.farmX, farmY: s.farmY, farmZone: s.farmZone, evoLocked: s.evoLocked, personality: s.personality, bed: s.bed || null, homeFarm: homeOf(s) };
   const egg = freshEgg(current && current.pets.includes(s) ? current : null, s);
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, DEFAULT_STATE(egg), keep);
@@ -553,7 +579,7 @@ function saveState() { saveFarm(); }
 function takeOfflineEvents() { return [].concat(...Object.values(takeOfflineEventsByPet())); }
 
 window.GameState = {
-  MAX_PETS, PERSONALITIES, randomEgg, eggOf, freshEgg, lineChain, fixRepeatedLines, loadFarm, saveFarm, activePet, setActivePet, addPet, removePet, newGame, setPersonality, takeOfflineEventsByPet,
+  MAX_PETS, MAX_TOTAL, FARM_SLOTS, capacityOf, residentsOf, roomIn, homeOf, PERSONALITIES, randomEgg, eggOf, freshEgg, lineChain, fixRepeatedLines, loadFarm, saveFarm, activePet, setActivePet, addPet, removePet, newGame, setPersonality, takeOfflineEventsByPet,
   loadState, saveState, takeOfflineEvents, clamp, farm: () => current,
   exportSave, parseSave, importSave, importBackup, restoreImportBackup, SAVE_FORMAT, IMPORT_BACKUP_KEY,
   TOY_KINDS, LEGACY_TOYS, TOY_STATES, normalizeFarm, freshFarm // (v1.16)

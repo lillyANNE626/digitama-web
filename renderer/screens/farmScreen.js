@@ -80,7 +80,9 @@
   const TOY_A = Object.fromEntries(TOY_KEYS.map((k) => [k, `farm.toyA.${k}`]));
   // (v1.17) Lugares que esta pantalla sabe mostrar, por id. Casa: la granja. (v1.18) Un destino puede tener varias
   // secciones (map.area + map.section): el Bosque de Datos, el claro y la ribera (farm.horizons.travel.section).
-  const LOCATIONS = () => ({ home: window.FARM_MAP, data_forest: window.DATA_FOREST_MAP, data_forest_river: window.DATA_FOREST_RIVER_MAP });
+  // (v1.20) Y la Granja Pradera (frontier_farm): la segunda granja residencial.
+  const LOCATIONS = () => ({ home: window.FARM_MAP, frontier_farm: window.MEADOW_FARM_MAP, data_forest: window.DATA_FOREST_MAP, data_forest_river: window.DATA_FOREST_RIVER_MAP });
+  const FARM_IDS = ['home', 'frontier_farm']; // (v1.20) los lugares residenciales
   const TRAIL_PAD = 6; // px del mapa alrededor del sendero que también cuentan para el click
   // Viaje: transición digital (fundido de bloques), la cámara a la terminal que aparece y sus nombres.
   const TRAVEL_FX = { outMs: 650, inMs: 650, cell: 16 };
@@ -92,8 +94,8 @@
   // (v1.19) La cámara automática también visita otros lugares ocupados: no antes de minMs en este, ni más seguido que
   // cooldownMs; cada checkMs lo considera (con esta chance; un lugar con algo nuevo, siempre).
   const IDLE_PLACES = { minMs: 25000, cooldownMs: 60000, checkMs: 5000, chance: 0.35, hotMs: 90000 };
-  const AREA_NAME = { data_forest: 'farm.travel.area.data_forest', frontier_farm: 'farm.travel.area.frontier_farm', special: 'farm.travel.area.special' };
-  const TRAVEL_WHY = { missing: 'farm.travel.why.missing', dead: 'farm.travel.why.dead', egg: 'farm.travel.why.egg', sleeping: 'farm.travel.why.sleeping', away: 'farm.travel.why.away' };
+  const AREA_NAME = { home: 'farm.travel.area.home', data_forest: 'farm.travel.area.data_forest', frontier_farm: 'farm.travel.area.frontier_farm', special: 'farm.travel.area.special' };
+  const TRAVEL_WHY = { missing: 'farm.travel.why.missing', dead: 'farm.travel.why.dead', egg: 'farm.travel.why.egg', sleeping: 'farm.travel.why.sleeping', away: 'farm.travel.why.away', elsewhere: 'farm.travel.why.elsewhere' };
 
   const ICON_PX = 2; // íconos pixel de 9x9 a 2px por celda = 18px
   const NOTICE_FONT = '11px ui-monospace, Consolas, monospace';
@@ -185,18 +187,19 @@
       // y cerca pueden reaccionar (brain.wonder).
       this.events = this.events || window.FarmEvents.createEvents({
         fx: this.effects,
-        anchors: this.isHome() ? window.FarmAmbient.FIREFLY_ANCHORS : (this.map.fireflies || []),
+        anchors: this.isMainFarm() ? window.FarmAmbient.FIREFLY_ANCHORS : (this.map.fireflies || []),
         flowers: this.map.flowers || [],
         onNotice: (ev, now) => this.brain.wonder([...this.views.values()].filter((v) => v.anim), ev, now)
       });
       const token = this.token = {};
 
       if (window.WorldTerminals) window.WorldTerminals.load(window.loadImage, window.location.href); // (v1.17) sin esperar
-      if (window.audioManager && window.audioManager.setPlace) window.audioManager.setPlace(this.isHome() ? null : (this.map.ambient || { water: [] })); // (v1.18)
+      if (window.audioManager && window.audioManager.setPlace) window.audioManager.setPlace(this.isMainFarm() ? null : (this.map.ambient || { water: [] })); // (v1.18; v1.20 la Pradera, su agua)
       const bg = await window.loadImage(new URL(`../assets/${this.map.image}`, window.location.href).href);
       if (this.token !== token) return;
       this.bg = bg;
-      if (this.isHome()) window.FarmAmbient.prepare(bg); // bandera, cascadas y ventanas: sólo existen en la granja
+      if (this.isMainFarm()) window.FarmAmbient.prepare(bg); // bandera, cascadas y ventanas: sólo existen en la DigiFarm
+      else this.loadFlag(); // (v1.20) la bandera de la Granja Pradera (map.flag), sin esperar
 
       await this.syncViews();
       if (this.token !== token) return;
@@ -236,6 +239,7 @@
       this.closeTerminal(); // (v1.17)
       if (this.homeBtn) { this.homeBtn.remove(); this.homeBtn = null; }
       if (this.trailBtn) { this.trailBtn.remove(); this.trailBtn = null; } // (v1.18)
+      for (const k of ['farmBtn', 'moveBtn']) if (this[k]) { this[k].remove(); this[k] = null; } // (v1.20)
       this.termShow = null; this.focusShot = null;
       this.digiFx = [];
       for (const t of this.toys || []) { t.appear = null; if (t.landAt > performance.now()) t.landAt = null; } // nada queda a medio aparecer
@@ -247,7 +251,7 @@
     // de las que cambiaron de especie (evolución, panel admin, nueva partida).
     async syncViews() {
       // (v1.17) El lugar que se mira quedó vacío (la última se fue, murió allá, se quitó): a donde está la elegida.
-      if (this.locId && this.locId !== this.wantedLocation()) { await this.relocate(); return; }
+      if (this.locId && this.locId !== this.wantedLocation()) { if (!this.camWait) await this.relocate(); return; }
       // (v1.19) La elegida cambió (el panel admin, el detalle) y está en otro lugar: la cámara de seguimiento va.
       if (this.locId && this.seenActive !== this.farm.activePetId) {
         this.seenActive = this.farm.activePetId;
@@ -284,10 +288,16 @@
     // El mapa del lugar que se ve. Sin lugar elegido (pruebas que arman la pantalla a mano), la granja.
     get map() { return this.locMap || window.FARM_MAP; },
     isHome() { return (this.map.type || 'residential') === 'residential'; },
-    // (v1.19) Dónde está de verdad una mascota: el id del lugar (LOCATIONS) de su visita, o 'home'.
+    // (v1.20) La granja que se ve: 'home' (la DigiFarm) o 'frontier_farm' (la Granja Pradera); null fuera de las granjas.
+    farmId() { return !this.isHome() ? null : this.map.area === 'frontier_farm' ? 'frontier_farm' : 'home'; },
+    // La DigiFarm de siempre: su bandera, cascadas y ventanas, sus descubrimientos y la materialización de terminales.
+    isMainFarm() { return this.isHome() && this.farmId() === 'home'; },
+    // (v1.20) La granja donde vive (core/horizons.js; sin el módulo, la DigiFarm).
+    homeOf(pet) { const H = window.Horizons; return H && H.homeOf ? H.homeOf(pet) : 'home'; },
+    // (v1.19) Dónde está de verdad una mascota: el id del lugar (LOCATIONS) de su visita, o su granja (v1.20).
     locOf(petId) {
       const H = window.Horizons, t = H && this.farm ? H.awayOf(this.farm, petId) : null;
-      if (!t) return 'home';
+      if (!t) return this.homeOf(this.farm && this.farm.pets.find((p) => p.id === petId));
       // (v1.18) La sección de la visita; sin su mapa (o sin secciones), el lugar del destino.
       const locs = LOCATIONS(), sec = H.sectionOf(this.farm, petId);
       const id = sec && Object.keys(locs).find((k) => locs[k] && locs[k].area === t.area && locs[k].section === sec);
@@ -295,11 +305,14 @@
     },
     petsAt(loc) { return this.farm.pets.filter((p) => this.locOf(p.id) === loc); },
     // (v1.19) El lugar que se muestra: el que mira la cámara (viewLoc) mientras haya alguien ahí; si no, el de la elegida.
+    // (v1.20) Una granja elegida para mirar (observe, el botón de granjas) se muestra aunque esté vacía.
     wantedLocation() {
       const v = this.viewLoc;
-      if (v && LOCATIONS()[v] && this.petsAt(v).length) return v;
+      if (v && LOCATIONS()[v] && (this.petsAt(v).length || (this.observe === v && this.canObserve(v)))) return v;
       return this.locOf(this.farm.activePetId);
     },
+    // (v1.20) Qué granjas se pueden mirar: la DigiFarm siempre, la Pradera desde que se abre.
+    canObserve(loc) { const H = window.Horizons; return FARM_IDS.includes(loc) && !!LOCATIONS()[loc] && (!H || !H.reachable || H.reachable(this.farm, loc)); },
     // Quiénes están en el lugar que se ve (v1.19: los que están ahí de verdad).
     presentPets() { return this.petsAt(this.locId || 'home'); },
     // (v1.19) ¿Está en pantalla (en el lugar que se ve, con su vista)? La mueve la granja; si no, world/excursions.js.
@@ -352,6 +365,7 @@
     track(petId, how) {
       const loc = this.locOf(petId);
       this.seenActive = this.farm.activePetId;
+      this.observe = null; // (v1.20) seguir a una mascota deja de mirar una granja elegida
       if (loc === this.locId || this.transition) return false;
       this.viewLoc = loc;
       this.runTransition(() => { const f = this.afterTrack; this.afterTrack = null; if (f) f(); }, how);
@@ -377,10 +391,12 @@
       const defs = this.map.terminals || [];
       if (!this.isHome()) this.terms = defs.map((d) => Object.assign({}, d));
       else {
-        const h = H.ensure(this.farm), show = this.termShow;
-        this.terms = defs.filter((d) => h.shown.includes(d.area) || (show && show.area === d.area))
+        // (v1.20) En la Granja Pradera no se materializa nada: la de la DigiFarm siempre, la del bosque si está abierto.
+        const h = H.ensure(this.farm), show = this.termShow, main = this.isMainFarm();
+        const has = (d) => (main ? h.shown.includes(d.area) : d.area === 'home' || H.unlocked(this.farm, d.area));
+        this.terms = defs.filter((d) => has(d) || (show && show.area === d.area))
           .map((d) => Object.assign({}, d, show && show.area === d.area ? { appear: show.appear, bornAt: show.start } : {}));
-        if (!show && this.active && this.ready && this.bg) {
+        if (main && !show && this.active && this.ready && this.bg) {
           const next = H.pendingShow(this.farm).find((a) => defs.some((d) => d.area === a));
           if (next) this.showTerminal(defs.find((d) => d.area === next), now);
         }
@@ -447,6 +463,7 @@
       document.body.appendChild(el);
       this.termPanel = el;
       this.termArea = term.area;
+      this.movePanel = null; // (v1.20)
       // (v1.19) Propone a la elegida si puede ir (o volver, en la terminal de vuelta); si no, la primera que pueda.
       const can = (p) => !this.whyNot(p, term.area);
       const active = this.farm.pets.find((p) => p.id === this.farm.activePetId);
@@ -458,13 +475,15 @@
       if (!this.termPanel) return;
       this.termPanel.remove();
       this.termPanel = null;
+      this.movePanel = null; // (v1.20) el de mudanza usa el mismo lugar
     },
     renderTerminal() {
       const el = this.termPanel, H = window.Horizons, area = this.termArea;
       if (!el || !H) return;
       el.innerHTML = '';
       const mk = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || el).appendChild(e); return e; };
-      const home = area === 'home', name = home ? t('farm.travel.home') : t(AREA_NAME[area]);
+      // (v1.20) La de vuelta es la de 'home' afuera; en una granja, 'home' es la terminal a la DigiFarm.
+      const home = area === 'home' && !this.isHome(), name = home ? t('farm.travel.home') : t(AREA_NAME[area]);
       el.dataset.area = area;
       el.setAttribute('aria-label', name);
       const head = mk('div', 'tm-head');
@@ -483,7 +502,7 @@
         const go = mk('button', 'tm-go', row, label);
         go.dataset.action = primary;
         go.disabled = !enabled;
-        go.onclick = () => { if (primary === 'travel') this.travelTo(area, this.termPick); else this.returnHome(); };
+        go.onclick = () => { if (primary === 'travel') this.travelTo(area, this.termPick); else this.returnHome(this.termPick); };
       };
       // (v1.19) Una lista de mascotas: cuál viaja (o vuelve), con por qué no puede y dónde está cada una.
       const who = (list) => {
@@ -495,7 +514,8 @@
           b.disabled = !!why;
           b.setAttribute('aria-pressed', String(p.id === this.termPick));
           mk('b', null, b, window.Notices.label(p, pets));
-          mk('small', null, b, why ? t(TRAVEL_WHY[why]) : (window.Horizons.stageOf(p) || ''));
+          const goesHome = !why && this.isHome() && this.homeOf(p) === area; // (v1.20) vive allá: vuelve a casa
+          mk('small', null, b, why ? t(TRAVEL_WHY[why]) : goesHome ? t('farm.travel.homeHere') : (window.Horizons.stageOf(p) || ''));
           b.onclick = () => { this.termPick = p.id; this.renderTerminal(); };
         }
       };
@@ -503,11 +523,11 @@
         const here = this.presentPets(), pick = here.find((p) => p.id === this.termPick);
         mk('div', 'tm-state ok', null, t('farm.travel.returnState'));
         if (here.length > 1) { mk('div', 'tm-label', null, t('farm.travel.whoBack')); who(here); }
-        mk('div', 'tm-text', null, pick ? t('farm.travel.returnText', { name: window.Notices.label(pick, pets) }) : '');
+        mk('div', 'tm-text', null, pick ? t('farm.travel.returnText', { name: window.Notices.label(pick, pets), area: t(AREA_NAME[this.homeOf(pick)]) }) : '');
         actions('return', t('farm.travel.return'), !!pick && !this.whyNot(pick, area));
         return;
       }
-      if (!H.playable(area)) {
+      if (!H.playable(area) && !(H.isFarm && H.isFarm(area))) { // (v1.20) la DigiFarm (desde la Pradera) siempre se puede
         mk('div', 'tm-state locked', null, t('farm.travel.notYet'));
         mk('div', 'tm-text', null, t('farm.travel.notYetText'));
         actions(null);
@@ -517,14 +537,19 @@
       mk('div', 'tm-label', null, t('farm.travel.who'));
       who(pets);
       const pick = pets.find((p) => p.id === this.termPick);
-      actions('travel', t('farm.travel.go'), !!pick && !this.whyNot(pick, area));
+      actions('travel', pick && this.homeOf(pick) === area ? t('farm.travel.goHome') : t('farm.travel.go'), !!pick && !this.whyNot(pick, area));
     },
     // (v1.19) Por qué esta mascota no puede usar esta terminal ahora (null: puede). En casa: viajar (no si ya está de
     // visita: 'away'). En la de vuelta: volver (sólo las que están acá).
+    // (v1.20) En una granja, la terminal lleva a otro lugar; sólo la usan las que están acá ('elsewhere' si no). Una de
+    // visita sólo vuelve a su casa (por la terminal que lleva a su granja); a otro lado, 'away'.
     whyNot(p, area) {
-      const H = window.Horizons;
-      if (area === 'home') return this.locOf(p.id) === this.locId && !this.isHome() ? null : 'missing';
-      if (H.awayOf(this.farm, p.id)) return 'away';
+      const H = window.Horizons, here = this.locOf(p.id) === (this.locId || 'home'), t = H.awayOf(this.farm, p.id);
+      if (!this.isHome() && area === 'home') return here ? null : 'missing';
+      if (!this.isHome()) return t ? 'away' : H.cannotTravel(p);
+      if (!here) return t ? 'away' : 'elsewhere';
+      if (H.isFarm && H.isFarm(area) && this.homeOf(p) === area) return t ? null : 'missing';
+      if (t) return 'away';
       return H.cannotTravel(p);
     },
 
@@ -532,9 +557,12 @@
     // Viajar: la mascota elegida va al destino; las demás siguen en su lugar (su vida sigue igual: el timer de PetCore
     // cuida a todas, se vean o no). Nada de la mascota cambia por viajar. (v1.19) Si está en pantalla, camina a la
     // terminal, la toca y se va (leave); la cámara de seguimiento va con ella. Viajar no pasa por cambiar de cámara.
+    // (v1.20) A la granja donde vive: vuelve a casa (returnHome).
     travelTo(area, petId) {
       const H = window.Horizons, pet = this.farm.pets.find((p) => p.id === petId);
-      if (!H || this.transition || !pet || this.whyNot(pet, area) || !H.playable(area) || !H.unlocked(this.farm, area)) return false;
+      if (!H || this.transition || !pet || this.whyNot(pet, area)) return false;
+      if (this.isHome() && H.isFarm && H.isFarm(area) && this.homeOf(pet) === area) return this.returnHome(petId);
+      if (!(H.reachable ? H.reachable(this.farm, area) : H.playable(area) && H.unlocked(this.farm, area))) return false;
       this.closeTerminal();
       this.select(petId);
       return this.leave(petId, { kind: 'terminal', area }, { manual: true });
@@ -554,9 +582,19 @@
       return this.leave(id, this.homeGate(id), { manual: true });
     },
     // (v1.19) La salida hacia casa desde donde está: la terminal de vuelta, o el sendero hacia la sección que la tiene.
+    // (v1.20) De visita en una granja: la terminal que lleva a la suya.
     homeGate(petId) {
       const H = window.Horizons, t = H.awayOf(this.farm, petId), first = t && H.sectionsOf(t.area)[0];
+      if (t && H.isFarm && H.isFarm(t.area)) return { kind: 'terminal', area: this.homeOf(this.farm.pets.find((p) => p.id === petId)) };
       return first && H.sectionOf(this.farm, petId) !== first ? { kind: 'trail', to: first } : { kind: 'terminal', area: 'home' };
+    },
+    // (v1.20) ¿Esta salida la lleva a su casa? Afuera, la terminal de vuelta ('home'); en una granja, la que lleva a la suya.
+    gateHome(petId, gate) {
+      if (!gate || gate.kind !== 'terminal') return false;
+      const H = window.Horizons, t = H.awayOf(this.farm, petId);
+      if (t && !(H.isFarm && H.isFarm(t.area))) return gate.area === 'home';
+      if (!H.isFarm) return gate.area === 'home';
+      return H.isFarm(gate.area) && gate.area === this.homeOf(this.farm.pets.find((p) => p.id === petId));
     },
     // (v1.19) Elegirla y seguirla (lo que pide el jugador al hacerla viajar).
     select(petId) {
@@ -574,8 +612,10 @@
       opts = opts || {};
       const v = this.views && this.views.get(petId), now = performance.now();
       if (v && this.brain && this.token != null && !opts.now && this.isLive(petId)) {
-        const id = this.gateId(gate), plan = this.brain.forceGate && this.brain.forceGate(v, [...this.views.values()], now, id, !!opts.manual);
-        if (plan) { this.deps().set(petId, { gate, opts, id, since: now }); if (this.engine) this.engine.requestRender(); return true; }
+        // (v1.19.2) A casa: la terminal de vuelta, o el sendero de una que va volviendo (camina más rápido si lo pidió).
+        const t = window.Horizons.awayOf(this.farm, petId), home = this.gateHome(petId, gate) || !!(t && t.homeward);
+        const id = this.gateId(gate), plan = this.brain.forceGate && this.brain.forceGate(v, [...this.views.values()], now, id, !!opts.manual, home);
+        if (plan) { this.deps().set(petId, { gate, opts, id, home, since: now }); if (this.engine) this.engine.requestRender(); return true; }
         const fails = this.gateFails = this.gateFails || {};
         fails[petId] = (fails[petId] || 0) + 1;
         if (!opts.manual && fails[petId] < GATE_FAILS) return false;
@@ -593,7 +633,8 @@
     },
     // Cada frame, después del cerebro: las que tocaron su salida se van. Una que iba a una salida y dejó de ir (la
     // levantaron, se durmió, no llegó a tiempo) ya no sale; si lo había pedido el jugador y no la cortó él (no llegó),
-    // se va desde donde está: nunca queda a medio viaje.
+    // se va desde donde está: nunca queda a medio viaje. (v1.19.2) Antes, una vez, vuelve a intentar caminar a la misma
+    // salida desde donde quedó (el camino de siempre); sólo si tampoco llega se va desde ahí.
     updateDepartures(now) {
       for (const [id, d] of [...this.deps()]) {
         const v = this.views.get(id), visit = v && v.behavior && v.behavior.visit;
@@ -607,6 +648,10 @@
         }
         this.deps().delete(id);
         if (!v || v.held || v.pet.sleeping || v.pet.dead) continue;
+        if (!d.retried && this.isLive(id) && this.brain.forceGate(v, [...this.views.values()], now, d.id, !!d.opts.manual, d.home)) {
+          this.deps().set(id, Object.assign(d, { retried: true, mx: null }));
+          continue;
+        }
         const fails = this.gateFails = this.gateFails || {};
         fails[id] = (fails[id] || 0) + 1;
         if (d.opts.manual || fails[id] >= GATE_FAILS) this.goNow(id, d.gate, d.opts);
@@ -618,9 +663,9 @@
       opts = opts || {};
       const E = window.Excursions, H = window.Horizons, pet = this.farm.pets.find((p) => p.id === petId), from = this.locOf(petId);
       if (!E || !pet) return false;
-      const t0 = H.awayOf(this.farm, petId), wasHomeward = !!(t0 && t0.homeward);
+      const t0 = H.awayOf(this.farm, petId), wasHomeward = !!(t0 && t0.homeward), home = this.gateHome(petId, gate);
       let ok = false;
-      if (gate.kind === 'terminal' && gate.area !== 'home') ok = E.depart(this.farm, petId, gate.area, opts.auto ? { auto: true, until: opts.until } : null);
+      if (gate.kind === 'terminal' && !home) ok = E.depart(this.farm, petId, gate.area, opts.auto ? { auto: true, until: opts.until } : null);
       else if (gate.kind === 'terminal') ok = E.goHome(this.farm, petId);
       else ok = E.hop(this.farm, petId, gate.to);
       if (!ok) return false;
@@ -635,7 +680,8 @@
       const name = window.Notices.label(pet, this.farm.pets);
       let note = null;
       if (gate.kind === 'trail') note = opts.manual && !wasHomeward ? { icon: 'star', text: t(`farm.trail.arrived.${gate.to}`, { name }) } : null;
-      else if (gate.area === 'home') note = { icon: 'home', text: t('farm.travel.back', { name }) };
+      else if (home) note = { icon: 'home', text: t('farm.travel.back', { name }) };
+      else if (H.isFarm && H.isFarm(gate.area)) note = { icon: 'star', text: t(opts.manual ? 'farm.travel.arrivedFarm' : 'farm.trip.visit', { name, area: t(AREA_NAME[gate.area]) }) }; // (v1.20)
       else note = opts.manual ? { icon: 'star', text: t('farm.travel.arrived', { name, area: t(AREA_NAME[gate.area]) }) } : { icon: 'star', text: t('farm.trip.left', { name }) };
       this.markHot(to);
       if (opts.quiet) { if (note) this.flashNotice(null, Object.assign({ priority: 5 }, note)); return true; }
@@ -652,18 +698,30 @@
       if (tracked && to !== this.locId) {
         this.viewLoc = to;
         (this.arrivals = this.arrivals || new Set()).add(petId);
-        const go = () => this.runTransition(afterArrive);
-        if (seen && this.engine && this.token != null) setTimeout(() => { if (this.active && !this.transition) go(); }, WARP.ms * 0.6); else go();
+        this.camLater(seen, WARP.ms * 0.6, afterArrive);
         return true;
       }
       if (note) this.flashNotice(null, Object.assign({ priority: 5 }, note));
-      // El lugar quedó vacío: la cámara va a donde está la elegida (después del efecto).
-      if (!this.presentPets().length) {
+      // El lugar quedó vacío: la cámara va a donde está la elegida (después del efecto). (v1.20) Salvo una granja que se
+      // eligió mirar: se sigue mirando.
+      if (!this.presentPets().length && this.observe !== this.locId) {
         this.viewLoc = null;
-        const go = () => this.runTransition(null);
-        if (seen && this.engine && this.token != null) setTimeout(() => { if (this.active && !this.transition) go(); }, WARP.ms); else go();
+        this.camLater(seen, WARP.ms, null);
       }
       return true;
+    },
+    // (v1.19.2) El cambio de lugar de la cámara después del efecto de salida (si se vio). Mientras espera, el tick del
+    // juego (syncViews) no cambia de lugar de golpe: antes lo hacía y después venía un segundo fundido al mismo lugar.
+    // Si igual ya está ahí (otro camino la llevó), sólo lo de después, sin fundido.
+    camLater(seen, ms, after) {
+      const go = () => {
+        this.camWait = null;
+        if (!this.active || this.transition) return;
+        if (this.locId === this.wantedLocation()) { if (after) after(); return; }
+        this.runTransition(after);
+      };
+      if (!seen || !this.engine || this.token == null) { this.runTransition(after); return; }
+      const w = this.camWait = setTimeout(() => { if (this.camWait === w) go(); }, ms);
     },
     // (v1.19) Lo que hizo world/excursions.js fuera de cámara (game.js → run): avisos y, si llegó al lugar que se mira,
     // que se arme ahí. Sin cortar nada ni mover la cámara.
@@ -673,7 +731,8 @@
       const name = window.Notices.label(pet, this.farm.pets), to = this.locOf(r.pet);
       this.markHot(to);
       if (to === this.locId) (this.arrivals = this.arrivals || new Set()).add(r.pet);
-      if (r.type === 'depart') this.flashNotice(null, { icon: 'star', priority: 5, text: t('farm.trip.left', { name }) });
+      const H = window.Horizons, toFarm = r.type === 'depart' && H && H.isFarm && H.isFarm(r.area); // (v1.20) de visita a la otra granja
+      if (r.type === 'depart') this.flashNotice(toFarm && to === this.locId ? r.pet : null, { icon: 'star', priority: 5, text: toFarm ? t('farm.trip.visit', { name, area: t(AREA_NAME[r.area]) }) : t('farm.trip.left', { name }) });
       else if (r.type === 'return') this.flashNotice(to === this.locId ? r.pet : null, { icon: 'home', priority: 5, text: t('farm.travel.back', { name }) });
       else if (r.type === 'discover') {
         this.flashNotice(null, { icon: 'star', priority: 6, text: t('farm.forest.found', { name, toy: t(TOY_A[r.kind] || 'farm.forest.thing') }) });
@@ -1082,8 +1141,9 @@
     syncMats() {
       if (!this.isHome()) { this.mats = []; this.brain.setMats(this.mats); return; } // (v1.17) camas: sólo en casa
       const P = window.FarmProps, spawn = this.map.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] };
-      // Las camas son de todas las mascotas de la granja, aunque una esté de visita (su cama la espera).
-      const r = P.assignBeds(this.farm.pets, this.mats, {
+      // Las camas son de todas las mascotas de la granja, aunque una esté de visita (su cama la espera). (v1.20) De las
+      // que viven en esta granja: cada una tiene la suya en su casa.
+      const r = P.assignBeds(this.farm.pets.filter((p) => this.homeOf(p) === this.farmId()), this.mats, {
         nav: this.nav, map: this.map, reachable: (p) => !!this.brain.route(from, p), avoid: this.toyPoints()
       });
       this.mats = r.mats;
@@ -1098,14 +1158,14 @@
     // (v1.18) La del lugar: la de la granja en casa, la del bosque en el bosque.
     anomaly() {
       if (!this.farm) return null;
-      if (this.isHome()) return (this.farm.discovery && this.farm.discovery.anomaly) || null;
+      if (this.isHome()) return this.isMainFarm() ? (this.farm.discovery && this.farm.discovery.anomaly) || null : null; // (v1.20) la Pradera no tiene
       const a = this.map.area === 'data_forest' && this.farm.forest && this.farm.forest.anomaly, FD = window.ForestDiscovery;
       return a && (!FD || FD.sectionOfAnomaly(a) === this.map.section) ? a : null; // (v1.18) sólo en su sección
     },
     toyPoints() { const a = this.anomaly(); return (this.toys || []).map((t) => ({ x: t.x, y: t.y })).concat(a ? [{ x: a.x, y: a.y }] : []); },
     toyContext(withAnomaly = true) {
       const spawn = this.map.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] }, a = withAnomaly && this.anomaly();
-      return { nav: this.nav, map: this.map, mats: this.mats, toys: a ? this.toys.concat([{ kind: a.kind, x: a.x, y: a.y, anomaly: true }]) : this.toys, reachable: (p) => !!this.brain.route(from, p) };
+      return { nav: this.nav, map: this.map, mats: this.mats, toys: a ? this.toys.concat([{ kind: a.kind, x: a.x, y: a.y, anomaly: true }]) : this.toys, reachable: (p) => !!this.brain.route(from, p), farmId: this.farmId() || 'home' };
     },
     syncToys() {
       const T = window.FarmToys;
@@ -1119,7 +1179,8 @@
     },
     saveToy(t) {
       this.farm.props = this.farm.props || {};
-      this.farm.props[t.kind] = window.FarmToys.propOf(t.kind, t.x, t.y);
+      if (t.fixed) return; // (v1.20) la canasta fija de la Pradera no se guarda (props.basket es la de la DigiFarm)
+      this.farm.props[t.kind] = window.FarmToys.propOf(t.kind, t.x, t.y, this.farmId() || 'home');
       if (this.GS) this.GS.saveFarm(this.farm);
     },
     // (v1.16) La canasta muestra lo que tiene guardado (vacía, uno, dos o más).
@@ -1137,6 +1198,7 @@
       const D = window.FarmDiscovery, T = window.FarmToys;
       if (!D || !T || !this.toys || !this.brain) return;
       if (!this.isHome()) { this.syncForest(); return; } // (v1.17) la de casa, sólo en casa; (v1.18) en el bosque, la suya
+      if (!this.isMainFarm()) { if (this.brain.anomaly) this.brain.setAnomaly(null); return; } // (v1.20) la Pradera no descubre
       const farm = this.farm, d = D.ensure(farm), key = (a) => (a ? `${a.kind}@${a.x},${a.y}` : null);
       let changed = false;
       if (d.anomaly && this.checkedAnomaly !== key(d.anomaly)) {
@@ -1173,6 +1235,7 @@
     // guarda ya, así recargar a mitad del efecto no pierde ni duplica nada. Devuelve cuánto dura (0: no hubo).
     discover(v, a, now) {
       if (!this.isHome()) return this.discoverForest(v, a, now); // (v1.18)
+      if (!this.isMainFarm()) return 0; // (v1.20)
       const D = window.FarmDiscovery, T = window.FarmToys, cur = this.anomaly();
       if (!D || !T || !cur || !a || cur.kind !== a.kind || cur.x !== a.x || cur.y !== a.y) return 0;
       const ctx = this.toyContext(false);
@@ -1302,7 +1365,7 @@
       const b = T.byKind(this.toys, 'basket'), origin = b ? { x: b.x, y: b.y + 4 } : T.HOME[kind], ctx = this.toyContext(true);
       let p = null;
       for (const [r, st] of BASKET_PLACE) if (!p) p = T.fitNear(kind, origin, ctx, r, st);
-      if (!p || !D.markPlaced(this.farm.props, kind, p.x, p.y)) return { ok: false, why: 'room' };
+      if (!p || !D.markPlaced(this.farm.props, kind, p.x, p.y, this.farmId() || 'home')) return { ok: false, why: 'room' }; // (v1.20) en esta granja
       const ms = D.RETRIEVE.ms, toy = T.make(kind, p.x, p.y);
       toy.appear = { start: now, until: now + ms, reveal: now + ms * D.RETRIEVE.reveal };
       this.toys.push(toy);
@@ -1352,6 +1415,10 @@
       const el = this.basketPanel, D = window.FarmDiscovery, T = window.FarmToys;
       if (!el || !D || !T) return;
       const props = this.farm.props, c = D.counts(props);
+      // (v1.20) Colocado acá o en la otra granja (cada objeto está en una sola). Guardar todo / sacar todo: sólo acá.
+      const here = this.farmId() || 'home', placedAt = (k) => (D.farmOf ? D.farmOf(props, k) : 'home');
+      const placedHere = T.DISCOVERABLE.filter((k) => D.stateOf(props, k) === 'placed' && placedAt(k) === here).length;
+      const twoFarms = !!(window.Horizons && window.Horizons.reachable && window.Horizons.reachable(this.farm, 'frontier_farm'));
       el.setAttribute('aria-label', t('farm.basket.title'));
       el.innerHTML = '';
       const mk = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || el).appendChild(e); return e; };
@@ -1377,16 +1444,19 @@
       }
       const list = mk('ul', 'bk-list');
       for (const kind of T.DISCOVERABLE.filter((k) => T.categoryOf(k) === cat)) {
-        const st = D.stateOf(props, kind), known = st !== 'undiscovered';
+        const st0 = D.stateOf(props, kind), known = st0 !== 'undiscovered';
+        const st = st0 === 'placed' && placedAt(kind) !== here ? 'elsewhere' : st0; // (v1.20)
         const li = mk('li', 'bk-row' + (known ? '' : ' unknown'), list);
         li.dataset.kind = kind;
         const thumb = mk('span', 'bk-thumb', li);
         if (known) thumb.appendChild(this.toyThumb(kind)); else thumb.innerHTML = window.Icons.svg('question', 14);
         const info = mk('span', 'bk-info', li);
         mk('b', null, info, known ? t(TOY_NAME[kind]) : t('farm.basket.unknown'));
-        mk('small', 'bk-state ' + st, info, t(st === 'placed' ? 'farm.basket.placed' : st === 'stored' ? 'farm.basket.stored' : 'farm.basket.undiscovered'));
+        const stText = st === 'elsewhere' ? t('farm.basket.placedElsewhere', { area: t(AREA_NAME[placedAt(kind)]) })
+          : st === 'placed' ? t(twoFarms ? 'farm.basket.placedHere' : 'farm.basket.placed') : st === 'stored' ? t('farm.basket.stored') : t('farm.basket.undiscovered');
+        mk('small', 'bk-state ' + (st === 'elsewhere' ? 'placed elsewhere' : st), info, stText);
         const btn = mk('button', 'bk-act', li, st === 'placed' ? t('farm.basket.store') : st === 'stored' ? t('farm.basket.place') : '—');
-        btn.disabled = !known || (st === 'placed' && !!(T.byKind(this.toys, kind) || {}).appear);
+        btn.disabled = !known || st === 'elsewhere' || (st === 'placed' && !!(T.byKind(this.toys, kind) || {}).appear);
         btn.dataset.action = st === 'placed' ? 'store' : st === 'stored' ? 'place' : '';
         btn.onclick = () => {
           const now = performance.now();
@@ -1399,7 +1469,7 @@
       const all = mk('div', 'bk-all');
       const sa = mk('button', null, all, t('farm.basket.storeAll'));
       sa.dataset.action = 'storeAll';
-      sa.disabled = !c.placed;
+      sa.disabled = !placedHere;
       sa.onclick = () => { this.basketMsg = ''; this.storeAll(performance.now()); this.renderBasket(); };
       const pa = mk('button', null, all, t('farm.basket.placeAll'));
       pa.dataset.action = 'placeAll';
@@ -1425,6 +1495,7 @@
     // cercano); si no, vuelve. Al empezar a moverlo, lo que lo estaba usando se corta (brain.toyGrabbed).
     startToyDrag(t, x, y) {
       if (t.back || t.appear) return false; // (v1.16) materializándose: todavía no se agarra
+      if (t.fixed) { this.toyDrag = { toy: t, fixed: true, offset: { dx: 0, dy: 0 }, start: { x, y }, moved: false }; return true; } // (v1.20) sólo un click
       const p = this.mapPoint(x, y);
       this.toyDrag = { toy: t, offset: { dx: p.x - t.x, dy: p.y - t.y }, start: { x, y }, moved: false };
       return true;
@@ -1473,7 +1544,9 @@
 
     // (v1.8) Panel admin: un microevento ya, cerca de la mascota elegida (así se ve y puede reaccionar).
     triggerWonder(kind) {
-      const now = performance.now(), a = this.activeView().agent, side = Math.random() < 0.5 ? -1 : 1;
+      const av = this.activeView();
+      if (!av) return null; // (v1.20) mirando una granja vacía
+      const now = performance.now(), a = av.agent, side = Math.random() < 0.5 ? -1 : 1;
       const at = kind === 'butterfly' ? { x: a.x + side * 26, y: a.y - 20 } : kind === 'wind' ? { x: a.x + side * 40, y: a.y - 4 } : { x: a.x + side * 34, y: a.y - 8 };
       const ev = this.events.trigger(kind, now, at);
       this.engine.requestRender();
@@ -1508,7 +1581,7 @@
       // (v1.17) De visita: su lugar allá va en la visita; el de casa queda como estaba. (v1.19) Según dónde está ella.
       const t = window.Horizons && this.farm && window.Horizons.awayOf(this.farm, pet.id);
       if (t) { if (this.locOf(pet.id) === this.locId) Object.assign(t, { x, y, zone: agent.zone }); return; }
-      if (!this.isHome()) return; // (una vista que quedó de otro lugar no pisa su lugar de casa)
+      if (this.locOf(pet.id) !== (this.locId || 'home')) return; // (una vista que quedó de otro lugar no pisa su lugar de casa)
       pet.farmX = x; pet.farmY = y; pet.farmZone = agent.zone;
     },
 
@@ -1568,6 +1641,12 @@
       // (v1.18) Y, si el destino tiene otra sección, el sendero a ella (además de su flecha en el mapa).
       const other = this.otherSection();
       if (other) { this.trailBtn = mk('trail-btn', 'trail', () => this.goSection(this.otherSection())); this.trailBtn.title = t(`farm.trail.go.${other}`); }
+      // (v1.20) Con la Granja Pradera abierta: mirar la otra granja y cambiar de granja a la elegida (a la derecha).
+      if (this.canObserve('frontier_farm')) {
+        this.farmBtn = mk('farm-btn', 'farms', () => this.switchFarm());
+        this.moveBtn = mk('move-btn', 'move', () => this.openMove());
+        this.updateFarmBtns();
+      }
       this.setFollow(this.follow);
       this.updateAddBtn();
     },
@@ -1611,7 +1690,7 @@
     // (v1.19) "Siguiendo a Renamon · Bosque de Datos — Ribera": el nombre y dónde está (con todas en casa, sólo el nombre).
     followText(pet) {
       const pets = this.farm.pets, name = window.Notices.label(pet, pets);
-      const anyAway = pets.some((p) => this.locOf(p.id) !== 'home');
+      const anyAway = new Set(pets.map((p) => this.locOf(p.id))).size > 1; // (v1.20) repartidas en más de un lugar
       return anyAway ? t('farm.followingAt', { name, where: this.whereText(pet.id) }) : t('farm.following', { name });
     },
     whereText(petId) { return t(`farm.where.${this.locOf(petId)}`); },
@@ -1621,16 +1700,141 @@
       this.updateFollowBtn();
       this.updateAddBtn();
       if (this.basketPanel) this.renderBasket(); // (v1.16)
-      if (this.termPanel) this.renderTerminal(); // (v1.17)
+      if (this.termPanel && !this.movePanel) this.renderTerminal(); // (v1.17)
       if (this.homeBtn) this.homeBtn.title = t('farm.travel.returnHome');
       if (this.trailBtn && this.otherSection()) this.trailBtn.title = t(`farm.trail.go.${this.otherSection()}`);
+      this.updateFarmBtns(); // (v1.20)
+      if (this.movePanel) this.renderMove();
     },
 
+    // (v1.20) El lugar es por granja: el huevo nuevo vive en la que se ve.
     updateAddBtn() {
       if (!this.addBtn) return;
-      const full = this.farm.pets.length >= this.GS.MAX_PETS;
+      const f = this.farmId() || 'home', GS = this.GS, two = this.canObserve('frontier_farm');
+      const max = GS.capacityOf ? GS.capacityOf(this.farm, f) : GS.MAX_PETS;
+      const full = GS.roomIn ? GS.roomIn(this.farm, f) <= 0 : this.farm.pets.length >= GS.MAX_PETS;
       this.addBtn.classList.toggle('blocked', full);
-      this.addBtn.title = full ? t('farm.full', { max: this.GS.MAX_PETS }) : t('farm.add');
+      const area = t(AREA_NAME[f]);
+      this.addBtn.title = full ? (two ? t('farm.fullHere', { area, max }) : t('farm.full', { max })) : two ? t('farm.addHere', { area }) : t('farm.add');
+    },
+
+    // ---- Dos granjas (v1.20, A Second Home) ----
+    // Botones: mirar la otra granja y cambiar de granja a la elegida (a la derecha de los de siempre).
+    updateFarmBtns() {
+      const other = this.locId === 'home' ? 'frontier_farm' : 'home';
+      let left = 42 + 36 * ((this.addBtn || this.homeBtn ? 1 : 0) + (this.trailBtn ? 1 : 0));
+      if (this.farmBtn) { this.farmBtn.style.left = `${left}px`; left += 36; this.farmBtn.title = t('farm.view.go', { area: t(AREA_NAME[other]) }); }
+      if (this.moveBtn) { this.moveBtn.style.left = `${left}px`; this.moveBtn.title = t('farm.move.btn'); }
+    },
+    // Mirar la otra granja (o, desde afuera, la DigiFarm), aunque esté vacía: la cámara va sin mover a nadie y deja de
+    // seguir a la elegida (seguirla otra vez la devuelve a donde está ella).
+    switchFarm() {
+      if (this.transition) return false;
+      const to = this.locId === 'home' ? 'frontier_farm' : 'home';
+      if (!this.canObserve(to)) return false;
+      this.touch();
+      this.closeTerminal();
+      this.closeBasket();
+      this.observe = to;
+      this.viewLoc = to;
+      if (this.follow) this.setFollow(false);
+      sfx('select');
+      const r = this.runTransition(() => this.flashNotice(null, { icon: 'farms', priority: 5, text: t('farm.view.at', { area: t(AREA_NAME[to]) }) }));
+      return r || true;
+    },
+    // La bandera de la Granja Pradera (map.flag: una tira de cuadros enteros sobre su lugar del fondo).
+    loadFlag() {
+      const f = this.map.flag;
+      if (!f || !window.loadImage) return;
+      this.flagImgs = this.flagImgs || {};
+      if (f.src in this.flagImgs) return;
+      this.flagImgs[f.src] = null;
+      window.loadImage(new URL(`../assets/${f.src}`, window.location.href).href)
+        .then((img) => { this.flagImgs[f.src] = img; if (this.engine) this.engine.requestRender(); })
+        .catch((e) => console.warn('[farm] sin la bandera de la Pradera: no se anima', e));
+    },
+    drawFlag(ctx, now, view) {
+      const f = this.map.flag, img = f && this.flagImgs && this.flagImgs[f.src];
+      if (!img) return;
+      const s = view.scale, x = Math.round((f.x - view.camX) * s), y = Math.round((f.y - view.camY) * s);
+      if (x > view.width || y > view.height || x + f.w * s < 0 || y + f.h * s < 0) return;
+      const fr = Math.floor(now / f.frameMs) % f.frames;
+      ctx.drawImage(img, fr * f.w, 0, f.w, f.h, x, y, f.w * s, f.h * s);
+    },
+    // Panel de mudanza: quién (la elegida), de qué granja a cuál, el lugar que queda allá y Mudarse / Cancelar.
+    openMove() {
+      this.closeBasket();
+      this.closeTerminal();
+      const el = document.createElement('div');
+      el.id = 'terminal-panel';
+      el.className = 'no-drag';
+      el.dataset.mode = 'move';
+      el.setAttribute('role', 'dialog');
+      el.addEventListener('pointerdown', (e) => e.stopPropagation());
+      document.body.appendChild(el);
+      this.termPanel = el;
+      this.movePanel = el;
+      const active = this.farm.pets.find((p) => p.id === this.farm.activePetId);
+      this.termPick = active && !active.dead ? active.id : ((this.farm.pets.find((p) => !p.dead) || {}).id || null);
+      this.renderMove();
+      sfx('select');
+    },
+    renderMove() {
+      const el = this.movePanel, H = window.Horizons, GS = this.GS;
+      if (!el || !H || !H.setHome) return;
+      el.innerHTML = '';
+      const mk = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; (parent || el).appendChild(e); return e; };
+      const head = mk('div', 'tm-head');
+      mk('span', 'tm-title', head, t('farm.move.title'));
+      el.setAttribute('aria-label', t('farm.move.title'));
+      const close = mk('button', 'tm-close', head, '×');
+      close.title = t('farm.travel.close');
+      close.setAttribute('aria-label', t('farm.travel.close'));
+      close.onclick = () => this.closeTerminal();
+      const pets = this.farm.pets, ul = mk('ul', 'tm-pets');
+      for (const p of pets) {
+        const li = mk('li', null, ul), b = mk('button', 'tm-pet' + (p.id === this.termPick ? ' on' : ''), li);
+        b.dataset.pet = p.id;
+        b.disabled = !!p.dead;
+        b.setAttribute('aria-pressed', String(p.id === this.termPick));
+        mk('b', null, b, window.Notices.label(p, pets));
+        mk('small', null, b, p.dead ? t('farm.move.why.dead') : t(AREA_NAME[this.homeOf(p)]));
+        b.onclick = () => { this.termPick = p.id; this.renderMove(); };
+      }
+      const pick = pets.find((p) => p.id === this.termPick);
+      const from = pick ? this.homeOf(pick) : 'home', to = from === 'home' ? 'frontier_farm' : 'home';
+      const open = H.reachable(this.farm, 'frontier_farm'), max = H.capacityOf(this.farm, to), room = H.roomIn(this.farm, to);
+      const names = { from: t(AREA_NAME[from]), to: t(AREA_NAME[to]) };
+      mk('div', 'tm-state ' + (open && room > 0 ? 'ok' : 'locked'), null, !open ? t('farm.move.locked') : room > 0 ? t('farm.move.room', Object.assign({ n: max - room, max }, names)) : t('farm.move.full', names));
+      mk('div', 'tm-text', null, pick ? t('farm.move.text', Object.assign({ name: window.Notices.label(pick, pets) }, names)) : '');
+      const row = mk('div', 'tm-actions');
+      const cancel = mk('button', 'tm-cancel', row, t('farm.travel.cancel'));
+      cancel.dataset.action = 'cancel';
+      cancel.onclick = () => this.closeTerminal();
+      const go = mk('button', 'tm-go', row, t('farm.move.confirm'));
+      go.dataset.action = 'move';
+      go.disabled = !pick || pick.dead || !open || room <= 0 || (GS && GS.roomIn && GS.roomIn(this.farm, to) <= 0);
+      go.onclick = () => { if (pick) this.changeHome(pick.id, to); };
+    },
+    // Se muda: su granja cambia ya (Horizons.setHome; con lugar allá) y su cama se arma en la nueva. Si está en su casa
+    // vieja, camina a la terminal que lleva a la nueva y se va (como volver a casa); de visita en otro lado, sigue allá
+    // y después vuelve a la nueva. { ok, why }.
+    changeHome(petId, to) {
+      const H = window.Horizons, pet = this.farm.pets.find((p) => p.id === petId);
+      if (!H || !H.setHome || !pet || pet.dead) return { ok: false, why: 'missing' };
+      const r = H.setHome(this.farm, petId, to);
+      if (!r.ok) { if (this.movePanel) this.renderMove(); return r; }
+      this.closeTerminal();
+      if (this.GS) this.GS.saveFarm(this.farm);
+      this.syncMats(); // su cama deja esta granja (si es la vieja); en la nueva se arma al verla
+      this.updateAddBtn();
+      sfx('select');
+      this.flashNotice(petId, { icon: 'home', priority: 6, text: t('farm.move.done', { name: window.Notices.label(pet, this.farm.pets), to: t(AREA_NAME[to]) }) });
+      const tv = H.awayOf(this.farm, petId);
+      if (tv && tv.homeward) this.returnHome(petId);
+      else if (this.locOf(petId) !== this.locId || !this.views.has(petId)) this.syncViews();
+      if (window.adminPanel) window.adminPanel.refresh();
+      return r;
     },
 
     // (v1.10) Después de una Jogress: la granja ya cambió en el core. Acá sólo se sincronizan las
@@ -1662,9 +1866,13 @@
 
     // Nueva mascota: un huevo (máximo MAX_PETS); queda elegida y la cámara va a buscarla.
     async addPet() {
-      const pet = this.GS.addPet(this.farm);
+      const f = this.farmId() || 'home', pet = this.GS.addPet(this.farm, f); // (v1.20) en la granja que se ve
       // Respuesta a un click: se muestra aunque haya otro aviso.
-      if (!pet) { this.flashNotice(null, { icon: 'egg', text: t('farm.max', { max: this.GS.MAX_PETS }), priority: 6 }); return; }
+      if (!pet) {
+        const max = this.GS.capacityOf ? this.GS.capacityOf(this.farm, f) : this.GS.MAX_PETS;
+        this.flashNotice(null, { icon: 'egg', text: this.canObserve('frontier_farm') ? t('farm.fullHere', { area: t(AREA_NAME[f]), max }) : t('farm.max', { max }), priority: 6 });
+        return;
+      }
       this.GS.setActivePet(pet.id, this.farm);
       await this.syncViews();
       this.saveAgent(pet, this.views.get(pet.id).agent);
@@ -2082,6 +2290,7 @@
       }
       const td = this.toyDrag;
       if (td) { // (v1.14) el juguete sigue al puntero (sólo visual hasta soltarlo)
+        if (td.fixed) return; // (v1.20) la canasta fija de la Pradera no se mueve
         if (!td.moved && Math.hypot(x - td.start.x, y - td.start.y) > DRAG_THRESHOLD) {
           td.moved = true;
           this.brain.toyGrabbed(td.toy.kind, [...this.views.values()], performance.now()); // lo que lo usaba se corta
@@ -2268,10 +2477,11 @@
       //   fondo + agua/bandera → mariposas → tinte → ventanas → suelo → mascotas (teñidas aparte)
       //   → luciérnagas → debug → íconos y avisos
       // (v1.18) anchors: el pasto del lugar para mariposas y luciérnagas (en casa, las de FarmAmbient).
-      const A = window.FarmAmbient, view = { camX: this.camX, camY: this.camY, scale: VIEW_SCALE, width, height, anchors: this.isHome() ? null : this.map.fireflies };
+      const A = window.FarmAmbient, view = { camX: this.camX, camY: this.camY, scale: VIEW_SCALE, width, height, anchors: this.isMainFarm() ? null : this.map.fireflies };
       ctx.drawImage(this.bg, this.camX, this.camY, width / VIEW_SCALE, height / VIEW_SCALE, 0, 0, width, height);
-      const home = this.isHome();
+      const home = this.isMainFarm(); // (v1.20) la DigiFarm: sus cascadas, bandera y ventanas
       if (home) A.draw(ctx, now, view); // (v1.17) bandera y cascadas: sólo existen en la granja
+      else this.drawFlag(ctx, now, view); // (v1.20) la de la Granja Pradera (map.flag)
       if (home || view.anchors) A.drawButterflies(ctx, now, view, light); // (v1.18) en el bosque, sobre su pasto
       const tinted = A.tint(ctx, width, height, light);
       if (home) A.drawWindows(ctx, view, light);

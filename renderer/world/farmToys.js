@@ -64,7 +64,14 @@
   const scaleOf = (kind) => (KINDS[kind] && KINDS[kind].scale) || 1;
   const colsOf = (R) => (R && R.cols) || [0, 1, 2, 3];
   // Lo que se guarda de un juguete en la granja: con su estado (v1.16) salvo la canasta.
-  const propOf = (kind, x, y) => (DISCOVERABLE.includes(kind) ? { state: 'placed', x: Math.round(x), y: Math.round(y) } : { x: Math.round(x), y: Math.round(y) });
+  // (v1.20) farmId: la granja donde está ('frontier_farm' se guarda; la DigiFarm, sin marca, como antes).
+  function propOf(kind, x, y, farmId) {
+    if (!DISCOVERABLE.includes(kind)) return { x: Math.round(x), y: Math.round(y) };
+    const o = { state: 'placed', x: Math.round(x), y: Math.round(y) };
+    if (farmId === 'frontier_farm') o.farm = farmId;
+    return o;
+  }
+  const farmOfProp = (saved) => (saved && saved.farm === 'frontier_farm' ? 'frontier_farm' : 'home');
   // Dónde aparecen por primera vez (px del mapa): lugares de la pradera y el patio verificados con la navegación
   // real (tools/sim/toys-check.js). Si alguno no es válido (por una cama o un cambio del mapa), se busca otro
   // cerca y, si no, en las áreas de abajo.
@@ -144,12 +151,14 @@
     cands.sort((a, b) => a.d - b.d);
     return cands.find((c) => toyFits(kind, c, ctx)) || null;
   }
+  // (v1.20) Otra granja (map.toyAreas: la Granja Pradera) usa sus áreas; los lugares de HOME son de la DigiFarm.
   function place(kind, ctx) {
-    const home = fitNear(kind, HOME[kind], ctx, 60);
+    const areas = (ctx.map && ctx.map.toyAreas) || AREAS;
+    const home = areas === AREAS ? fitNear(kind, HOME[kind], ctx, 60) : null;
     if (home) return { x: home.x, y: home.y };
     const rnd = ctx.random || Math.random;
     for (let t = 0; t < PLACE.tries; t++) {
-      const r = AREAS[t % AREAS.length], p = { x: Math.round(r[0] + rnd() * r[2]), y: Math.round(r[1] + rnd() * r[3]) };
+      const r = areas[t % areas.length], p = { x: Math.round(r[0] + rnd() * r[2]), y: Math.round(r[1] + rnd() * r[3]) };
       if (toyFits(kind, p, ctx)) return p;
     }
     return null;
@@ -180,13 +189,23 @@
   // (sin descubrir o guardados) no tienen objeto y su entrada se copia tal cual. Uno colocado que no tiene lugar
   // válido ni encuentra otro pasa a la canasta (nunca se pierde). Sin entrada (props crudos de antes de v1.16,
   // pruebas): como siempre, se coloca. state.js completa las entradas de toda partida guardada.
+  // (v1.20) ctx.farmId: la granja que se arma ('home' sin él). Cada objeto colocado es de una sola granja (su `farm`):
+  // el de la otra no tiene objeto acá y su entrada se copia tal cual. La canasta de una granja con map.basket (la
+  // Granja Pradera) está fija ahí y no se guarda (props.basket es la de la DigiFarm): es la misma colección.
   function assignToys(props, prev, ctx) {
-    const toys = [], out = {};
+    const toys = [], out = {}, farmId = ctx.farmId === 'frontier_farm' ? 'frontier_farm' : 'home', fixedBasket = ctx.map && ctx.map.basket;
     let changed = false;
     for (const kind of ORDER) {
       const saved = props && props[kind];
       const disc = DISCOVERABLE.includes(kind);
       if (disc && saved && (saved.state === 'stored' || saved.state === 'undiscovered')) { out[kind] = { state: saved.state }; continue; }
+      if (disc && saved && saved.state === 'placed' && farmOfProp(saved) !== farmId) { out[kind] = Object.assign({}, saved); continue; }
+      if (kind === 'basket' && fixedBasket) {
+        if (saved) out.basket = Object.assign({}, saved);
+        const old = (prev || []).find((t) => t.kind === 'basket');
+        toys.push(old && old.x === fixedBasket.x && old.y === fixedBasket.y ? old : Object.assign(make('basket', fixedBasket.x, fixedBasket.y), { fixed: true }));
+        continue;
+      }
       // (v1.18) Uno que se agregó después (los del bosque) y no tiene entrada: sin descubrir, nunca regalado.
       if (disc && !saved && !LEGACY.includes(kind)) { out[kind] = { state: 'undiscovered' }; continue; }
       const fctx = Object.assign({}, ctx, { toys });
@@ -199,7 +218,7 @@
       if (old && (old.roll || old.moving || old.back || fits({ x: old.x, y: old.y }, old))) {
         toys.push(old);
         const at = old.roll ? old.roll.to : { x: old.x, y: old.y };
-        out[kind] = propOf(kind, at.x, at.y);
+        out[kind] = propOf(kind, at.x, at.y, farmId);
         if (!saved || saved.x !== out[kind].x || saved.y !== out[kind].y) changed = true;
         continue;
       }
@@ -207,7 +226,7 @@
       if (!p) { p = place(kind, fctx); changed = true; }
       if (!p) { if (disc) out[kind] = { state: 'stored' }; continue; } // sin lugar: a la canasta (la canasta, no está)
       toys.push(make(kind, p.x, p.y));
-      out[kind] = propOf(kind, p.x, p.y);
+      out[kind] = propOf(kind, p.x, p.y, farmId);
     }
     // (v1.18) En el mismo orden que el guardado (state.js: los que se descubren y la canasta al final).
     const ordered = {};

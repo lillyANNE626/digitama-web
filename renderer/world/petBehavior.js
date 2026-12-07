@@ -210,6 +210,9 @@
     // (v1.19) Salir por una terminal o un sendero: la toca a touchMs (desde que llega) y se va a leaveMs; stayMs: lo que
     // dura la estadía si no se pudo ir (sigue con lo suyo).
     gate: { touchMs: 700, leaveMs: 1500, stayMs: 3200 },
+    // (v1.19.2) Velocidad camino a una salida (× CONFIG.speed), sólo mientras va (phase 'go'): al llegar, cortarse o
+    // cambiar de plan vuelve a la de siempre. Pasear y las excursiones solas, ×1. Lo que pide el jugador, más rápido.
+    travelSpeed: { auto: 1, manual: 1.5, manualHome: 1.75 },
     // (v1.8) Reacción a un microevento (world/farmEvents.js): sólo las libres (quietas, sin encuentro,
     // visita ni animación), cerca, con probabilidad según el rasgo y con cooldown propio.
     wonder: {
@@ -475,7 +478,9 @@
     }
 
     function move(v, dt) {
-      const dx = nav.step(v.agent, CONFIG.speed * dt);
+      const go = v.behavior && v.behavior.visit;
+      const k = go && go.phase === 'go' && go.speedMul > 1 ? go.speedMul : 1;
+      const dx = nav.step(v.agent, CONFIG.speed * k * dt);
       const dir = facingOf(v);
       if (dx && dir) v.flip = (dx > 0) !== (dir === 'right');
       onMove(v);
@@ -799,7 +804,7 @@
       const st = state(v, now);
       st.mode = 'visit';
       st.lookAt = null;
-      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, inspect: plan.inspect || null, company: plan.company || null, together: plan.together || null, dropped: !!plan.dropped, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
+      st.visit = { poi: plan.poi, slot: plan.slot || plan.poi, spot: plan.spot, variant: plan.variant || null, manual: !!plan.manual, speedMul: plan.speedMul || 1, inspect: plan.inspect || null, company: plan.company || null, together: plan.together || null, dropped: !!plan.dropped, phase: 'go', deadline: now + (segLen(plan.path, v.agent) / CONFIG.speed) * 1000 * 1.4 + CONFIG.visit.approachExtraMs };
       stats.visits.started++;
       v.agent.path = plan.path;
       v.walking = true;
@@ -2189,15 +2194,21 @@
     // entran en las visitas al azar: sólo se va con forceGate (la granja decide el viaje).
     function setGates(list) { gatePois = (list || []).map((g) => Object.assign({}, g, { activity: 'gate', stayMs: [CONFIG.gate.stayMs, CONFIG.gate.stayMs] })); rebuildPois(); }
     function rebuildPois() { pois = basePois.concat(MAT_POI.spots.length ? [MAT_POI] : [], terminalPois, gatePois); }
-    // Camina a una salida y sale (ver el guion 'gate'). manual: la pidió el jugador. Devuelve el plan, o null si no
-    // puede ahora o no hay camino (quien la manda decide qué hacer).
-    function forceGate(v, views, now, gateId, manual) {
+    // Camina a una salida y sale (ver el guion 'gate'). manual: la pidió el jugador; home: va a casa (v1.19.2: las dos
+    // eligen la velocidad, CONFIG.travelSpeed). Devuelve el plan, o null si no puede ahora o no hay camino (quien la
+    // manda decide qué hacer).
+    function forceGate(v, views, now, gateId, manual, home) {
       if (!available(v) || state(v, now).encounter || !gatePois.some((g) => g.id === gateId)) return null;
       const st = state(v, now);
       if (st.invitedBy) finish(st.invitedBy, now, false, 'interrupted');
       settle(v, now);
       const plan = planVisit(v, views, now, gateId, Infinity);
-      if (plan) { plan.manual = !!manual; startVisit(v, plan, now); }
+      if (plan) {
+        const T = CONFIG.travelSpeed;
+        plan.manual = !!manual;
+        plan.speedMul = manual ? (home ? T.manualHome : T.manual) : T.auto;
+        startVisit(v, plan, now);
+      }
       return plan;
     }
 
