@@ -2,7 +2,7 @@
 // (768 × 574: la hoja original sin su tira de abajo). Mismo formato que world/farmMap.js.
 //
 // Es una casa (type: 'residential'): camas de sus residentes, juguetes que se pongan acá y una canasta (la misma
-// colección que la de la DigiFarm). Se llega por su terminal (Ultimate, area 'frontier_farm' en core/horizons.js).
+// colección que la de la DigiFarm; su lugar es de esta granja). Se llega por su terminal (Ultimate, area 'frontier_farm' en core/horizons.js).
 //
 // Zonas (sin z real: la altura ya está dibujada):
 //   pradera  el llano principal: la cabaña (noroeste), el corral de arena del norte, el pasto del centro con el
@@ -16,11 +16,13 @@
 // Para revisar o ajustar: panel admin → "Ver navegación" (mirando la Granja Pradera).
 (function () {
   const TERMINAL_FOOT = [10, 5];
+  // (v1.20.1) Las dos se corrieron del medio del llano (estaban en el área de las camas, frente a la cabaña) a sus bordes:
+  // de ahí sale todo lo demás (su pie como obstáculo, la llegada junto a cada una, el lugar para mirarla y la salida).
   const TERMINALS = [
-    // A la DigiFarm: frente a la cabaña, al este de la escalera (sobre el pasto del patio).
-    { area: 'home', x: 250, y: 134, zone: 'pradera' },
-    // Al Bosque de Datos: al oeste del patio, sobre el pasto abierto.
-    { area: 'data_forest', x: 100, y: 178, zone: 'pradera' }
+    // A la DigiFarm: en el borde del patio, junto a la escalera de la cabaña (antes en 250, 134).
+    { area: 'home', x: 204, y: 86, zone: 'pradera' },
+    // Al Bosque de Datos: en la orilla del oeste, entre los troncos y el río, donde termina la granja (antes en 100, 178).
+    { area: 'data_forest', x: 64, y: 250, zone: 'pradera' }
   ];
   window.MEADOW_FARM_MAP = {
     id: 'frontier_farm',
@@ -163,7 +165,8 @@
     ],
 
     spawn: { x: 180, y: 140, zone: 'pradera' },
-    // (v1.20) La canasta de esta granja: el mismo objeto de la colección (la de la DigiFarm), acá fija, junto al patio.
+    // (v1.20) La canasta de esta granja: la misma colección que la de la DigiFarm. (v1.20.1) Se mueve como la otra: éste
+    // es su primer lugar, junto al patio; después, el que le dé el jugador (farm.props.meadowBasket).
     basket: { x: 212, y: 166 },
     // Áreas de pasto abierto donde se busca lugar para un juguete que no tiene uno válido (world/farmToys.js place;
     // revisadas con toyFits: el noreste, el centro, el sur del estanque y el corral del sureste).
@@ -247,6 +250,19 @@
       [312, 328], [405, 336], [508, 320], [598, 320], [680, 321], [13, 381], [314, 370], [400, 372], [501, 367], [583, 369], [73, 427], [140, 425],
       [369, 414], [472, 414], [709, 431], [48, 460], [164, 459], [298, 463], [374, 470], [449, 445], [65, 504], [147, 505], [314, 512], [423, 503],
       [712, 509], [49, 563], [335, 539], [404, 535], [710, 538]
+    ],
+    // (v1.20.1) Ondas del agua (FarmAmbient.drawRipples): la misma onda que el lago de la DigiFarm, con los tonos de esta
+    // agua. Anclas sobre agua lisa de verdad (la caja de 9×4 y 2 px alrededor, sin sombras, rocas, orillas ni el puente),
+    // elegidas de los píxeles del fondo y revisadas a mano: el río del oeste y del sur (más seguido), el agua de abajo
+    // del puente, el estanque del centro, el charco del oeste (la variante chica: ahí no entra la de 9×4) y el agua
+    // abierta del noreste y del este.
+    waterColors: ['#90d8f8', '#d8f8f8'],
+    waterRipples: [
+      [3, 307, 7875, 2800], [50, 330, 9250, 5800], [17, 336, 7625, 700], [67, 368, 9000, 2400], [93, 384, 7375, 7000], [125, 384, 8750, 8600],
+      [299, 424, 7125, 7000], [261, 440, 8500, 6800], [257, 523, 6875, 5800], [254, 555, 8250, 4400], [251, 240, 10375, 5100], [230, 227, 11750, 6300],
+      [114, 245, 9375, 6700, 1], [129, 252, 10750, 6800, 1], [670, 3, 9125, 3800], [748, 3, 10500, 5700], [595, 4, 11875, 6000], [715, 4, 9750, 2000],
+      [640, 13, 11125, 1400], [679, 32, 9000, 8700], [747, 33, 10375, 9100], [716, 34, 11750, 8900], [755, 63, 9625, 6600], [755, 100, 11000, 5200],
+      [748, 509, 8875, 5400]
     ],
     ambient: { gain: 0.4, near: 55, far: 210, water: [[245, 220], [118, 246], [30, 320], [110, 372], [210, 402], [300, 420], [330, 470], [270, 540], [300, 570], [742, 500], [720, 90]] },
 

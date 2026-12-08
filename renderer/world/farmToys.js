@@ -72,6 +72,9 @@
     return o;
   }
   const farmOfProp = (saved) => (saved && saved.farm === 'frontier_farm' ? 'frontier_farm' : 'home');
+  // (v1.20.1) Dónde se guarda el lugar de un juguete en farm.props: el de su tipo, salvo la canasta de la Granja Pradera
+  // (meadowBasket: cada granja tiene su canasta, las dos con la misma colección).
+  const propKey = (kind, farmId) => (kind === 'basket' && farmId === 'frontier_farm' ? 'meadowBasket' : kind);
   // Dónde aparecen por primera vez (px del mapa): lugares de la pradera y el patio verificados con la navegación
   // real (tools/sim/toys-check.js). Si alguno no es válido (por una cama o un cambio del mapa), se busca otro
   // cerca y, si no, en las áreas de abajo.
@@ -88,7 +91,7 @@
   const BASKET = { radius: 60 };
   // Rebote al soltar un juguete (como el de las mascotas, en farmScreen): ms y píxeles del mapa.
   const LAND = { ms: 300, px: 3 };
-  const BALL = { speed: 45, bounceMs: 450, beside: 14, matGap: 20, toyGap: 16, spotGap: 18, restMat: 30, restToy: 12, restLink: 26, restSpawn: 20 };
+  const BALL = { speed: 45, bounceMs: 450, beside: 14, matGap: 20, toyGap: 16, spotGap: 18, restMat: 30, restToy: 12, restLink: 26, restSpawn: 20, petGap: 32 }; // (v1.20.1) petGap: ctx.avoid
   // (v1.18) Máquina de burbujas: encendida activeMs y se apaga sola; suelta una burbuja cada everyMs (como mucho max a
   // la vez), que sube rise px en lifeMs derivando y se desvanece. Una juguetona a menos de popReach de una la revienta
   // (como mucho una cada popGapMs por máquina: el sonido no se amontona).
@@ -152,9 +155,11 @@
     return cands.find((c) => toyFits(kind, c, ctx)) || null;
   }
   // (v1.20) Otra granja (map.toyAreas: la Granja Pradera) usa sus áreas; los lugares de HOME son de la DigiFarm.
+  // (v1.20.1) La canasta de un mapa con map.basket (la Granja Pradera) empieza ahí (o lo más cerca que se pueda).
   function place(kind, ctx) {
     const areas = (ctx.map && ctx.map.toyAreas) || AREAS;
-    const home = areas === AREAS ? fitNear(kind, HOME[kind], ctx, 60) : null;
+    const first = kind === 'basket' && ctx.map && ctx.map.basket ? ctx.map.basket : areas === AREAS ? HOME[kind] : null;
+    const home = first ? fitNear(kind, first, ctx, 60) : null;
     if (home) return { x: home.x, y: home.y };
     const rnd = ctx.random || Math.random;
     for (let t = 0; t < PLACE.tries; t++) {
@@ -190,22 +195,20 @@
   // válido ni encuentra otro pasa a la canasta (nunca se pierde). Sin entrada (props crudos de antes de v1.16,
   // pruebas): como siempre, se coloca. state.js completa las entradas de toda partida guardada.
   // (v1.20) ctx.farmId: la granja que se arma ('home' sin él). Cada objeto colocado es de una sola granja (su `farm`):
-  // el de la otra no tiene objeto acá y su entrada se copia tal cual. La canasta de una granja con map.basket (la
-  // Granja Pradera) está fija ahí y no se guarda (props.basket es la de la DigiFarm): es la misma colección.
+  // el de la otra no tiene objeto acá y su entrada se copia tal cual. (v1.20.1) Cada granja tiene su canasta, que se
+  // mueve y se guarda como cualquier juguete: la de la DigiFarm en props.basket, la de la Pradera en props.meadowBasket
+  // (sin él, en map.basket). Las dos son la misma colección: nada más que su lugar es de cada granja.
   function assignToys(props, prev, ctx) {
-    const toys = [], out = {}, farmId = ctx.farmId === 'frontier_farm' ? 'frontier_farm' : 'home', fixedBasket = ctx.map && ctx.map.basket;
+    const toys = [], out = {}, farmId = ctx.farmId === 'frontier_farm' ? 'frontier_farm' : 'home';
     let changed = false;
+    // La canasta de la otra granja: su lugar se copia tal cual (no tiene objeto acá).
+    const otherBasket = propKey('basket', farmId === 'home' ? 'frontier_farm' : 'home');
+    if (props && props[otherBasket]) out[otherBasket] = Object.assign({}, props[otherBasket]);
     for (const kind of ORDER) {
-      const saved = props && props[kind];
+      const key = propKey(kind, farmId), saved = props && props[key];
       const disc = DISCOVERABLE.includes(kind);
       if (disc && saved && (saved.state === 'stored' || saved.state === 'undiscovered')) { out[kind] = { state: saved.state }; continue; }
       if (disc && saved && saved.state === 'placed' && farmOfProp(saved) !== farmId) { out[kind] = Object.assign({}, saved); continue; }
-      if (kind === 'basket' && fixedBasket) {
-        if (saved) out.basket = Object.assign({}, saved);
-        const old = (prev || []).find((t) => t.kind === 'basket');
-        toys.push(old && old.x === fixedBasket.x && old.y === fixedBasket.y ? old : Object.assign(make('basket', fixedBasket.x, fixedBasket.y), { fixed: true }));
-        continue;
-      }
       // (v1.18) Uno que se agregó después (los del bosque) y no tiene entrada: sin descubrir, nunca regalado.
       if (disc && !saved && !LEGACY.includes(kind)) { out[kind] = { state: 'undiscovered' }; continue; }
       const fctx = Object.assign({}, ctx, { toys });
@@ -218,19 +221,19 @@
       if (old && (old.roll || old.moving || old.back || fits({ x: old.x, y: old.y }, old))) {
         toys.push(old);
         const at = old.roll ? old.roll.to : { x: old.x, y: old.y };
-        out[kind] = propOf(kind, at.x, at.y, farmId);
-        if (!saved || saved.x !== out[kind].x || saved.y !== out[kind].y) changed = true;
+        out[key] = propOf(kind, at.x, at.y, farmId);
+        if (!saved || saved.x !== out[key].x || saved.y !== out[key].y) changed = true;
         continue;
       }
       let p = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && fits({ x: saved.x, y: saved.y }) ? { x: saved.x, y: saved.y } : null;
       if (!p) { p = place(kind, fctx); changed = true; }
       if (!p) { if (disc) out[kind] = { state: 'stored' }; continue; } // sin lugar: a la canasta (la canasta, no está)
       toys.push(make(kind, p.x, p.y));
-      out[kind] = propOf(kind, p.x, p.y, farmId);
+      out[key] = propOf(kind, p.x, p.y, farmId);
     }
     // (v1.18) En el mismo orden que el guardado (state.js: los que se descubren y la canasta al final).
     const ordered = {};
-    for (const k of DISCOVERABLE.concat(['basket'])) if (k in out) ordered[k] = out[k];
+    for (const k of DISCOVERABLE.concat(['basket', 'meadowBasket'])) if (k in out) ordered[k] = out[k];
     return { toys, props: ordered, changed };
   }
   const byKind = (toys, kind) => (toys || []).find((t) => t.kind === kind) || null;
@@ -248,6 +251,8 @@
     const spots = (ctx.map.pois || []).flatMap((q) => (q.spots && q.spots.length ? q.spots : [q]));
     // Ni el recorrido ni el final pasan cerca de un punto de interacción de los lugares (ahí puede haber otra).
     if (spots.some((s) => segDist(s) < BALL.spotGap)) return false;
+    // (v1.20.1) Ni junto a otra que está quieta (descansando, mirando): la que la patea la corre por esa línea.
+    if ((ctx.avoid || []).some((p) => segDist(p) < BALL.petGap)) return false;
     return restOk(ball, to, ctx);
   }
   // ¿Puede quedar quieta en `p` una pelota que rodó? Más permisivo que colocar un juguete (toyFits): suelo
@@ -526,5 +531,5 @@
     }
   }
 
-  window.FarmToys = { DISCOVERABLE, FOREST_PLAY, FOREST_DECOR, categoryOf, scaleOf, colsOf, propOf, make, KINDS, ORDER, HOME, BALL, BASKET, BUBBLES, CHIMES, LANTERN, LAND, PLACE, GRAB, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, startBubbles, strike, bubbleAt, update, busy, frameOf, toyAt, dropPoint, items, drawLights, basketFill, basketState };
+  window.FarmToys = { propKey, DISCOVERABLE, FOREST_PLAY, FOREST_DECOR, categoryOf, scaleOf, colsOf, propOf, make, KINDS, ORDER, HOME, BALL, BASKET, BUBBLES, CHIMES, LANTERN, LAND, PLACE, GRAB, images, load, useSpots, toyFits, fitNear, assignToys, byKind, rollClear, kick, settleBall, play, startBubbles, strike, bubbleAt, update, busy, frameOf, toyAt, dropPoint, items, drawLights, basketFill, basketState };
 })();

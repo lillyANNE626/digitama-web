@@ -4,6 +4,7 @@
 //     world: { clock: { baseWorld, baseReal, speed }, lighting, audio: { on, master, bgm, sfx, ambient } } }
 //   (world desde v1.6; audio desde v1.6.2, que reemplaza a music: { volume } de v1.6.1)
 //   props: { basket: { x, y }, ball: { state, x?, y? }, … } (v1.14; estados desde v1.16, ver normalizeProps)
+//          (v1.20.1) meadowBasket: { x, y }, el lugar de la canasta en la Granja Pradera (la misma colección)
 //   discovery: { simMs, nextAt, anomaly } (v1.16, ver normalizeDiscovery)
 //   horizons: { highest, unlocked, shown, travel } (v1.17, progreso del mundo: ver core/horizons.js)
 //   forest: { simMs, nextAt, anomaly } (v1.18, descubrimientos del Bosque de Datos: ver world/forestDiscovery.js)
@@ -238,7 +239,9 @@ function normalizeProps(p, legacy) {
   const out = {};
   const src = p && typeof p === "object" && !Array.isArray(p) ? p : {};
   const xy = (v) => v && typeof v === "object" && Number.isFinite(v.x) && Number.isFinite(v.y);
-  for (const k of TOY_KINDS.concat(["basket"])) {
+  // (v1.20.1) meadowBasket: el lugar de la canasta de la Granja Pradera ({ x, y }; sin él, la del mapa). La colección
+  // es una sola: las dos canastas son dos lugares del mismo objeto, no dos inventarios.
+  for (const k of TOY_KINDS.concat(["basket", "meadowBasket"])) {
     const v = src[k];
     if (!TOY_KINDS.includes(k)) { if (xy(v)) out[k] = { x: v.x, y: v.y }; continue; }
     if (legacy) {

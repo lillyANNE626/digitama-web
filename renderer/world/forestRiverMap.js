@@ -109,6 +109,15 @@
     ],
     // (v1.18) Enjambre de luciérnagas del claro de pasto (world/forestAttractions.js): aparece al caer la noche.
     swarm: { x: 632, y: 136, rx: 34, ry: 14, n: 16 },
+    // (v1.20.1) Ondas del río (FarmAmbient.drawRipples): sobre agua abierta (caja de 9×4 y 3 px alrededor), lejos del
+    // muelle y del recorrido del bote (su estela es otra cosa: world/forestAttractions.js), del islote y de las rocas.
+    waterColors: ['#91fcff', '#b7ffff'],
+    waterRipples: [
+      [366, 227, 8000, 5500], [401, 240, 9375, 7100], [746, 246, 6750, 1400], [706, 262, 8125, 7900], [356, 263, 9500, 5400], [668, 266, 6875, 1800],
+      [320, 283, 8250, 4900], [251, 291, 9625, 3000], [289, 302, 7000, 6900], [190, 319, 8375, 3500], [153, 323, 9750, 400], [555, 323, 7125, 2200],
+      [320, 329, 8500, 3600], [498, 329, 9875, 700], [229, 331, 7250, 200], [270, 339, 8625, 2200], [406, 343, 10000, 7700], [16, 351, 7375, 6000],
+      [154, 359, 8750, 100], [298, 368, 10125, 4400]
+    ],
     // El río corre a lo largo de toda la sección: se oye bastante más que en el claro.
     ambient: { gain: 0.5, near: 60, far: 220, water: [[30, 340], [160, 330], [260, 320], [330, 330], [380, 220], [470, 340], [560, 280], [660, 262], [740, 240]] },
 

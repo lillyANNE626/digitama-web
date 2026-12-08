@@ -274,7 +274,8 @@
     }
     const missing = pets.filter((p) => !p.bed);
     if (missing.length) {
-      const placed = placeMats(missing.length, mats, ctx);
+      // (v1.20.1) ctx.avoidNew: puntos que sólo las camas nuevas evitan (la canasta que todavía no se armó).
+      const placed = placeMats(missing.length, mats, ctx.avoidNew && ctx.avoidNew.length ? Object.assign({}, ctx, { avoid: (ctx.avoid || []).concat(ctx.avoidNew) }) : ctx);
       missing.forEach((pet, i) => {
         const m = placed[i];
         if (!m) return;

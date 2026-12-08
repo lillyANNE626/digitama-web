@@ -88,6 +88,14 @@
       [270, 128], [330, 112], [300, 268], [230, 272],
       [168, 182], [328, 168], [280, 150], [182, 230], [248, 262], [150, 248], [246, 256]
     ],
+    // (v1.20.1) Ondas del río del norte (FarmAmbient.drawRipples): sobre agua abierta, entre las rocas, la isla y la
+    // orilla (caja de 9×4 y 3 px alrededor de agua lisa), con los tonos de los destellos que ya trae el fondo.
+    waterColors: ['#91fcff', '#b7ffff'],
+    waterRipples: [
+      [477, 10, 10250, 8800], [142, 11, 7625, 1600], [366, 27, 9000, 4500], [432, 27, 10375, 6400], [329, 29, 7750, 3200], [39, 43, 9125, 1200],
+      [5, 58, 10500, 1000], [367, 64, 7875, 3600], [98, 67, 9250, 300], [312, 71, 10625, 500], [42, 79, 8000, 1200], [135, 79, 9375, 8500],
+      [220, 83, 10750, 7700], [79, 99, 8125, 1000]
+    ],
     // El río: se oye el agua cerca de la orilla (el loop de la cascada, más bajo y de más corto alcance).
     ambient: { gain: 0.35, near: 50, far: 200, water: [[40, 60], [120, 70], [126, 126], [220, 85], [340, 85], [420, 40], [490, 20]] }
   };

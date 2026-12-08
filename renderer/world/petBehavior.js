@@ -151,7 +151,9 @@
       jitter: [8, 4],               // no todas paran en el mismo píxel
       company: 50,                  // "hay otra ahí" si está a menos de esto de alguno de sus puntos
       spotTaken: 24,                // (v1.7.2) un punto está ocupado si otra está parada a menos de esto
-      spreadDist: 150               // (v1.8) distancia que cuenta para la preferencia en un lugar repartido
+      spreadDist: 150,              // (v1.8) distancia que cuenta para la preferencia en un lugar repartido
+      // Cuánto pesa la distancia al elegir: las que prefieren lejos (far) suman d/farPx; las demás, ÷(1 + d/nearPx).
+      farPx: 300, nearPx: 300
     },
     // (v1.7) Actividades con efectos en los puntos de interés.
     activity: {
@@ -213,6 +215,22 @@
     // (v1.19.2) Velocidad camino a una salida (× CONFIG.speed), sólo mientras va (phase 'go'): al llegar, cortarse o
     // cambiar de plan vuelve a la de siempre. Pasear y las excursiones solas, ×1. Lo que pide el jugador, más rápido.
     travelSpeed: { auto: 1, manual: 1.5, manualHome: 1.75 },
+    // (v1.20.1, A Living World) Variedad, inquietud, exploración y contexto. Sólo cambian pesos al decidir; nada se guarda
+    // en la partida (la memoria es de la sesión: opts.memory, compartida por los cerebros de todos los lugares).
+    living: {
+      recentPenalty: [0.2, 0.45, 0.7], // un lugar hecho hace poco (el último, el anterior, el de antes) tira menos
+      // Inquietud: tiempo libre sin nada que cuente (descansar, dormir, enferma, en brazos o en una actividad no suman).
+      // Desde afterMs, visitar, buscar a otra y acompañar suben hasta max× en fullMs; vuelve a 0 al hacer algo.
+      restless: { afterMs: 40000, fullMs: 150000, max: 1.8 },
+      explore: { afterMs: 150000, boost: 1.8 }, // en la misma zona hace rato: los lugares de otra zona tiran más
+      // Recién llegada a un lugar: su atracción tienta más (el bote de la ribera sobre todo), si no la hizo hace poco.
+      arrival: { ms: 120000, recentMs: 20 * 60000, boost: { boat: 4, picnic: 2.5, monument: 1.5 } },
+      picnicFree: 1.6,              // la manta del picnic libre: ir (sola o de a dos) tienta más
+      picnicJoin: 2.2,              // otra ya está en el picnic y queda un lugar: sumarse tienta (sea cual sea el rasgo)
+      rejectPairMs: 360000,         // a la que le dijo que no hace poco no la vuelve a invitar
+      together: 0.15, togetherMax: 4, // con la que ya compartió encuentros en la sesión, un poco más cerca (+15 % c/u, hasta 4)
+      redraw: 3                     // lo sorteado no se puede (nadie con quién, ningún lugar): se sortea otra vez sin eso
+    },
     // (v1.8) Reacción a un microevento (world/farmEvents.js): sólo las libres (quietas, sin encuentro,
     // visita ni animación), cerca, con probabilidad según el rasgo y con cooldown propio.
     wonder: {
@@ -266,6 +284,9 @@
   // cercanos); company: prefiere un lugar donde ya hay otra mascota (si no, lo evita un poco).
   // v1.7: curioso → pastizal, juguetón → pelota y lago (chapotea más), tranquilo → árbol y patio.
   // v1.8: curioso → flores, tranquilo → mantas; wonder: cuánto le llaman la atención los microeventos.
+  // v1.20.1 (A Living World): visit sube (0,7/0,45/0,35/0,5 → 1,6/1,2/1/1,65): con los pesos de antes elegían un lugar en
+  // 1 de cada 20 decisiones y pasaban más de la mitad del tiempo quietas (tools/sim/living-sim.js). La propuesta inicial
+  // (2,4/1,8/1,5/2,5) las tenía 35–45 % del tiempo caminando hacia algún lugar y con menos encuentros: quedó en ~⅔.
   // v1.13: kinds suma 'walk' (paseo juntos) y ya no se suman entre las dos: se combinan por media
   // geométrica (ver chooseKind), así gana lo que les gusta a las dos. weights suma 'company' (ir a
   // quedarse junto a otra que descansa) y 'follow' (acompañar un rato a otra que explora). greet:
@@ -273,7 +294,7 @@
   const PERSONALITIES = {
     curioso: {
       label: 'Curioso', hint: 'explora la granja más que las demás',
-      weights: { wander: 4, idle: 1.5, rest: 1, express: 1.2, visit: 0.7, company: 0.25, follow: 0.5, social: 1.2 },
+      weights: { wander: 4, idle: 1.5, rest: 1, express: 1.2, visit: 1.6, company: 0.25, follow: 0.5, social: 1.2 },
       range: 1.2, linkChance: 0.35, restFactor: 1, socialCooldown: 1,
       express: [['look', 'question', 3], ['celebrate', 'question', 1]],
       kinds: { greet: 3, play: 1, company: 1, walk: 2.5, ball: 1, picnic: 1.2 }, greet: 0.5,
@@ -282,7 +303,7 @@
     },
     sociable: {
       label: 'Sociable', hint: 'busca a las demás más seguido',
-      weights: { wander: 2.5, idle: 2, rest: 1, express: 1, visit: 0.45, company: 0.9, follow: 0.9, social: 3.5 },
+      weights: { wander: 2.5, idle: 2, rest: 1, express: 1, visit: 1.2, company: 0.9, follow: 0.9, social: 3.5 },
       range: 1, linkChance: 0.2, restFactor: 1, socialCooldown: 0.6,
       express: [['pet', 'love', 2], ['celebrate', 'love', 1]],
       kinds: { greet: 3, play: 2, company: 2, walk: 2, ball: 2, picnic: 2.5 }, greet: 0.85,
@@ -291,7 +312,7 @@
     },
     tranquilo: {
       label: 'Tranquilo', hint: 'descansa más y camina menos',
-      weights: { wander: 2.2, idle: 3, rest: 2.2, express: 0.5, visit: 0.35, company: 1.1, follow: 0.2, social: 1.2 },
+      weights: { wander: 2.2, idle: 3, rest: 2.2, express: 0.5, visit: 1, company: 1.1, follow: 0.2, social: 1.2 },
       range: 0.85, linkChance: 0.1, restFactor: 1.15, socialCooldown: 1,
       express: [['pet', 'love', 1], ['look', 'dots', 1]],
       kinds: { greet: 2, play: 0.5, company: 3, walk: 0.6, ball: 0.4, picnic: 2 }, greet: 0.35,
@@ -300,7 +321,7 @@
     },
     jugueton: {
       label: 'Juguetón', hint: 'se entusiasma y juega más seguido',
-      weights: { wander: 3, idle: 2, rest: 0.5, express: 1.4, visit: 0.5, company: 0.2, follow: 0.7, social: 2 },
+      weights: { wander: 3, idle: 2, rest: 0.5, express: 1.4, visit: 1.65, company: 0.2, follow: 0.7, social: 2 },
       range: 1, linkChance: 0.2, restFactor: 0.8, socialCooldown: 0.8,
       express: [['play', 'note', 2], ['celebrate', 'note', 2]],
       kinds: { greet: 1.5, play: 3, company: 0.5, walk: 2, ball: 3, picnic: 1.5 }, greet: 0.6,
@@ -318,6 +339,40 @@
   // Quieta: idle, o el walk detenido en sheets que sólo tienen sprites de mapa (sheets viejos de DS).
   const idleName = (v) => (v.mapOnly ? 'walk' : 'idle');
   const facingOf = (v) => v.frames && v.frames.walkFacing; // 'left'/'right'; sin él, de frente
+
+  // (v1.20.1) Grillas de rutas (A*, ver route) por navegación, no por cerebro: armarla cuesta (cientos de ms en la Pradera)
+  // y se hace una vez. warmGrids la arma de a poco, con un presupuesto por llamada (fuera de cámara, sin trabar un frame).
+  const GRID_CELL = 6;
+  const GRIDS = new WeakMap(); // nav → { zona: { g, next, done } }
+  function gridDims(nav) {
+    return { gw: Math.ceil(((nav.map && nav.map.width) || 767) / GRID_CELL), gh: Math.ceil(((nav.map && nav.map.height) || 480) / GRID_CELL) };
+  }
+  function gridEntry(nav, zone, budgetMs) {
+    let all = GRIDS.get(nav);
+    if (!all) GRIDS.set(nav, (all = {}));
+    const { gw, gh } = gridDims(nav);
+    const e = all[zone] || (all[zone] = { g: new Uint8Array(gw * gh), next: 0, done: false });
+    const t0 = budgetMs === Infinity ? 0 : Date.now();
+    for (let i = e.next; i < e.g.length; i++) {
+      const x = (i % gw) * GRID_CELL + GRID_CELL / 2, y = Math.floor(i / gw) * GRID_CELL + GRID_CELL / 2;
+      e.g[i] = [[0, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]].every(([dx, dy]) => nav.walkable(x + dx, y + dy, zone)) ? 1 : 0;
+      e.next = i + 1;
+      if (budgetMs !== Infinity && (i & 63) === 63 && Date.now() - t0 >= budgetMs) break;
+    }
+    e.done = e.next >= e.g.length;
+    return e;
+  }
+  // ¿Están listas las grillas de todas las zonas de esta navegación? Avanza las que faltan, hasta budgetMs en total.
+  function warmGrids(nav, budgetMs) {
+    const zones = Object.keys((nav.map && nav.map.zones) || {});
+    const t0 = Date.now();
+    for (const z of zones) {
+      const left = budgetMs - (Date.now() - t0);
+      if (left <= 0) return false;
+      if (!gridEntry(nav, z, left).done) return false;
+    }
+    return true;
+  }
 
   function createBrain(nav, opts) {
     opts = opts || {};
@@ -337,7 +392,8 @@
     const nightNow = () => { try { return opts.night ? Number(opts.night()) || 0 : 0; } catch { return 0; } };
     const encounters = new Set();
     const pairAt = new Map(); // "p1|p2" → cuándo terminó su último encuentro
-    const stats = { decisions: 0, started: 0, completed: 0, cancelled: 0, cancelReasons: {}, visits: { started: 0, arrived: 0, cancelled: 0, full: 0, byPoi: {} }, activities: {}, sfx: {}, sfxLate: 0, finales: {} };
+    const stats = { decisions: 0, started: 0, completed: 0, cancelled: 0, cancelReasons: {}, visits: { started: 0, arrived: 0, cancelled: 0, full: 0, byPoi: {} }, activities: {}, sfx: {}, sfxLate: 0, finales: {},
+      modes: {}, fallbacks: {} }; // (v1.20.1) qué modo sale del sorteo y cuál no se pudo (sólo para pruebas y auditoría)
     const basePois = (nav.map && nav.map.pois) || [];
     let pois = basePois; // (v1.8) más el lugar 'manta' cuando la granja tiene mantas (setMats)
     const wonderStats = { notices: 0, reactions: 0, approaches: 0 };
@@ -353,7 +409,7 @@
         basket: 0, basketStirs: 0, drops: 0, dropUse: 0, dropReact: 0, dropIgnore: 0, dropPlays: 0, dropBond: 0, // (v1.15; v1.19.1 vínculo al llegar)
         duck: 0, bubbles: 0, pops: 0, xylophone: 0, notes: 0, cushion: 0, chimes: 0 }, // (v1.18)
       discovery: { noticed: 0, declined: 0, investigations: 0, arrived: 0, commits: 0, failed: 0, companions: 0, uses: 0 }, // (v1.16)
-      attractions: { picnic: 0, picnicPairs: 0, monument: 0, monumentWatch: 0, fireflies: 0, firefliesDay: 0, riverWatch: 0, boat: 0, boatWatch: 0 } // (v1.18)
+      attractions: { picnic: 0, picnicPairs: 0, picnicJoins: 0, monument: 0, monumentWatch: 0, fireflies: 0, firefliesDay: 0, riverWatch: 0, boat: 0, boatWatch: 0 } // (v1.18)
     });
     const greetAt = new Map(); // "p1|p2" → último saludo (o intento) al cruzarse
     let nextGreetCheck = 0;
@@ -362,6 +418,14 @@
     const rand = (a, b) => a + rnd() * (b - a);
     const span = (r) => (Array.isArray(r) ? rand(r[0], r[1]) : r);
     const pairKey = (a, b) => [a.pet.id, b.pet.id].sort().join('|');
+    // (v1.20.1) Memoria de la sesión, compartida entre los lugares (la granja pasa la suya; sin ella, la de este cerebro):
+    // los últimos lugares de cada una (recent), cuándo hizo cada atracción (did) y, por pareja, cuántos encuentros
+    // compartieron y cuándo una le dijo que no a la otra. Nunca va al guardado.
+    const memory = opts.memory || { pets: new Map(), pairs: new Map() };
+    const memOf = (v) => { let m = memory.pets.get(v.pet.id); if (!m) memory.pets.set(v.pet.id, (m = { recent: [], did: {} })); return m; };
+    const pairMem = (a, b) => { const k = pairKey(a, b); let m = memory.pairs.get(k); if (!m) memory.pairs.set(k, (m = { together: 0, rejectedAt: null })); return m; };
+    const placeKey = (poi) => `${(nav.map && (nav.map.section || nav.map.id)) || ''}:${poi.id}`;
+    const attractionOf = (poi) => poi.attraction || (poi.activity === 'picnic' ? 'picnic' : null);
     function pickWeighted(entries) { // [[valor, peso], ...]
       const total = entries.reduce((n, e) => n + Math.max(0, e[1]), 0);
       if (total <= 0) return null;
@@ -371,7 +435,8 @@
     }
 
     function state(v, now) {
-      if (!v.behavior) v.behavior = { mode: 'idle', last: null, encounter: null, visit: null, lookAt: null, reaction: null, socialReadyAt: now + span(CONFIG.social.firstMs) };
+      if (!v.behavior) v.behavior = { mode: 'idle', last: null, encounter: null, visit: null, lookAt: null, reaction: null, socialReadyAt: now + span(CONFIG.social.firstMs),
+        bornAt: now, quietMs: 0, zone: v.agent ? v.agent.zone : null, zoneAt: now }; // (v1.20.1) llegada, inquietud y zona
       return v.behavior;
     }
 
@@ -423,7 +488,8 @@
       const ball = toyOf('ball'), ballFree = !!(ball && !ball.roll && !ball.moving && !ball.back && !ballInGame() && !toyInUse('ball', allViews));
       // (v1.19.1) El picnic de a dos, sólo si hay una manta con dos lugares libres (sin calcular caminos todavía).
       const picnicFree = picnicSlots(a, b).length >= 2;
-      return pickWeighted(KINDS.map((k) => [k, (k === 'ball' && !ballFree) || (k === 'picnic' && !picnicFree) ? 0 : Math.sqrt(kindPref(a, k, now) * kindPref(b, k, now))]));
+      return pickWeighted(KINDS.map((k) => [k, (k === 'ball' && !ballFree) || (k === 'picnic' && !picnicFree) ? 0
+        : Math.sqrt(kindPref(a, k, now) * kindPref(b, k, now)) * (k === 'picnic' ? CONFIG.living.picnicFree : 1)])); // (v1.20.1) manta libre: tienta
     }
     // (v1.19.1) Picnic de a dos: la manta de este mapa (o null) y sus lugares libres para a y b (los almohadones
     // primero). Ninguna de las dos puede estar ya sentada ahí: sería invitar a donde ya está.
@@ -541,19 +607,11 @@
     // zona (v1.6: con cercas y rocas de por medio, un desvío no alcanzaba para cruzar la pradera).
     // La grilla se arma una vez por zona con nav.walkable; el camino se suaviza por línea de vista y
     // cada tramo final se verifica con nav.segmentClear, como cualquier paseo. null si no hay.
-    const CELL = 6;
-    const grids = {};
-    const gw = Math.ceil(((nav.map && nav.map.width) || 767) / CELL), gh = Math.ceil(((nav.map && nav.map.height) || 480) / CELL);
+    // (v1.20.1) La grilla es de la navegación (gridEntry, arriba): la comparten los cerebros del mismo lugar.
+    const CELL = GRID_CELL;
+    const { gw, gh } = gridDims(nav);
     const center = (i) => ({ x: (i % gw) * CELL + CELL / 2, y: Math.floor(i / gw) * CELL + CELL / 2 });
-    function gridFor(zone) {
-      if (grids[zone]) return grids[zone];
-      const g = new Uint8Array(gw * gh);
-      for (let i = 0; i < g.length; i++) {
-        const { x, y } = center(i);
-        g[i] = [[0, 0], [-2, -2], [2, -2], [-2, 2], [2, 2]].every(([dx, dy]) => nav.walkable(x + dx, y + dy, zone)) ? 1 : 0;
-      }
-      return (grids[zone] = g);
-    }
+    const gridFor = (zone) => gridEntry(nav, zone, Infinity).g;
     // ¿Todas las celdas que cruza el segmento entre dos centros están libres?
     function lineClear(g, a, b) {
       const A = center(a), Bc = center(b), n = Math.ceil(Math.hypot(Bc.x - A.x, Bc.y - A.y) / (CELL / 3));
@@ -564,16 +622,19 @@
       return true;
     }
     // Celda libre cercana a la que se llega en línea recta desde (o hasta) el punto.
+    // (v1.20.1) De la más cercana a la más lejana (empates en el orden de recorrido), la primera con el paso libre: el
+    // mismo resultado que probarlas todas, con muchos menos segmentClear.
     function cellNear(g, p, zone) {
-      const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL);
-      let best = -1, bd = Infinity;
+      const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL), cands = [];
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         const x = cx + dx, y = cy + dy, i = y * gw + x;
         if (x < 0 || y < 0 || x >= gw || y >= gh || !g[i]) continue;
-        const c = center(i), d = Math.hypot(c.x - p.x, c.y - p.y);
-        if (d < bd && nav.segmentClear(p.x, p.y, c.x, c.y, [zone])) { best = i; bd = d; }
+        const c = center(i);
+        cands.push({ i, c, d: Math.hypot(c.x - p.x, c.y - p.y) });
       }
-      return best;
+      cands.sort((a, b) => a.d - b.d);
+      for (const k of cands) if (nav.segmentClear(p.x, p.y, k.c.x, k.c.y, [zone])) return k.i;
+      return -1;
     }
     function astar(g, s, t) {
       const open = [s], cost = new Map([[s, 0]]), from = new Map(), done = new Set();
@@ -693,16 +754,27 @@
     function canMeet(a, b, now) {
       const sb = state(b, now);
       return b !== a && available(b) && !sb.encounter && !sb.invitedBy && !b.walking && !b.acting && now >= sb.socialReadyAt
-        && now - (pairAt.get(pairKey(a, b)) ?? -Infinity) >= CONFIG.social.pairCooldownMs;
+        && now - (pairAt.get(pairKey(a, b)) ?? -Infinity) >= CONFIG.social.pairCooldownMs
+        && !rejectedLately(a, b, now);
+    }
+    // (v1.20.1) Una de las dos le dijo que no a la otra hace poco (en cualquier lugar): no se buscan.
+    function rejectedLately(a, b, now) {
+      const m = memory.pairs.get(pairKey(a, b));
+      return !!(m && m.rejectedAt != null && now - m.rejectedAt < CONFIG.living.rejectPairMs);
+    }
+    // (v1.20.1) Distancia "sentida": con la que ya compartió encuentros en la sesión queda un poco más cerca.
+    function feltDist(a, b) {
+      const m = memory.pairs.get(pairKey(a, b)), L = CONFIG.living;
+      return Math.hypot(b.agent.x - a.agent.x, b.agent.y - a.agent.y) / (1 + L.together * Math.min(L.togetherMax, (m && m.together) || 0));
     }
 
     // La más cercana a la que se llega por un camino válido y no muy largo.
     function findPartner(a, views, now) {
-      const cands = views.filter((b) => canMeet(a, b, now))
-        .sort((p, q) => Math.hypot(p.agent.x - a.agent.x, p.agent.y - a.agent.y) - Math.hypot(q.agent.x - a.agent.x, q.agent.y - a.agent.y));
+      const cands = views.filter((b) => canMeet(a, b, now)).sort((p, q) => feltDist(a, p) - feltDist(a, q));
       for (const b of cands.slice(0, 2)) {
         const spot = meetSpot(a, b);
-        const path = spot && route(a.agent, spot);
+        // (v1.20.1) Como en pickSpot: más lejos en línea recta que reach, ningún camino alcanza (mismo resultado).
+        const path = spot && Math.hypot(spot.x - a.agent.x, spot.y - a.agent.y) <= CONFIG.social.reach && route(a.agent, spot);
         if (path && segLen(path, a.agent) <= CONFIG.social.reach) return { b, spot, path };
       }
       return null;
@@ -757,6 +829,8 @@
         let spot = slot.exact ? { x: slot.x, y: slot.y, zone: poi.zone } : { x: slot.x + rand(-jx, jx), y: slot.y + rand(-jy, jy), zone: poi.zone };
         if (!nav.walkable(spot.x, spot.y, spot.zone) || !nav.segmentClear(slot.x, slot.y, spot.x, spot.y, [poi.zone])) spot = { x: slot.x, y: slot.y, zone: poi.zone };
         if (poi.spotFor) spot = poi.spotFor(v, slot) || spot; // (v1.14) el muñeco: a la distancia de su tamaño
+        // (v1.20.1) Un camino nunca es más corto que la línea recta: más lejos que reach, ni se calcula (mismo resultado).
+        if (Math.hypot(spot.x - a.x, spot.y - a.y) > reach) continue;
         const path = route(a, spot);
         if (path && path.length && segLen(path, a) <= reach) return { slot, spot, path };
       }
@@ -777,13 +851,15 @@
         // (v1.8) Un lugar repartido por el mapa está "a media distancia" desde cualquier lado.
         const d = p.spread ? CONFIG.visit.spreadDist : Math.hypot(p.x - a.x, p.y - a.y);
         if (!only && !p.spread && spotsOf(p).some((s) => Math.hypot(s.x - a.x, s.y - a.y) < CONFIG.visit.here)) return [p, 0];
-        let w = (t.places[p.id] || 1) * (t.far ? 0.6 + d / 300 : 1 / (1 + d / 300));
+        let w = (t.places[p.id] || 1) * (t.far ? 0.6 + d / CONFIG.visit.farPx : 1 / (1 + d / CONFIG.visit.nearPx));
         // (v1.18) Una atracción en su pausa (el monumento recién despertado) no se elige; el claro de luciérnagas
         // tira más de noche y menos de día.
         if (p.attraction && !only && !attractionReady(p.attraction)) return [p, 0];
         if (p.gate && !only) return [p, 0]; // (v1.19) por una salida sólo se va a propósito (forceGate)
         if (p.night) { const F = CONFIG.attraction.fireflies; w *= nightNow() >= F.minNight ? F.nightBoost : F.dayFactor; }
-        if (others.some((o) => near(p, o))) w *= t.company ? 2.5 : 0.4;
+        // (v1.20.1) Al picnic con otra ya sentada (y un lugar libre) cualquiera se suma: es un rincón para compartir.
+        if (others.some((o) => near(p, o))) w *= p.activity === 'picnic' && !only && spotsOf(p).some((s) => !spotTaken(s, p, v, views)) ? CONFIG.living.picnicJoin : t.company ? 2.5 : 0.4;
+        if (!only) w *= context(v, p, now); // (v1.20.1)
         return [p, w];
       }).filter(([, w]) => w > 0);
       while (scored.length) {
@@ -798,6 +874,29 @@
         if (spotsOf(poi).every((s) => spotTaken(s, poi, v, views))) stats.visits.full++;
       }
       return null;
+    }
+
+    // (v1.20.1) Cuánto suma el contexto a un lugar: lo hecho hace poco tira menos (variedad), otra zona tira más si hace
+    // rato que está en la misma (exploración), la atracción del lugar recién llegada (si no la hizo hace poco) y el picnic
+    // con la manta libre.
+    function context(v, p, now) {
+      const L = CONFIG.living, m = memOf(v), st = state(v, now);
+      let k = 1;
+      const i = m.recent.indexOf(placeKey(p));
+      if (i >= 0) k *= L.recentPenalty[i] ?? 1;
+      if (p.zone && v.agent.zone && p.zone !== v.agent.zone && now - (st.zoneAt ?? now) >= L.explore.afterMs) k *= L.explore.boost;
+      const att = attractionOf(p);
+      if (att && L.arrival.boost[att] && now - (st.bornAt ?? now) < L.arrival.ms && !(now - (m.did[att] ?? -Infinity) < L.arrival.recentMs)) k *= L.arrival.boost[att];
+      if (p.activity === 'picnic' && spotsOf(p).every((s) => !spotTaken(s, p, v, allViews))) k *= L.picnicFree;
+      return k;
+    }
+    // (v1.20.1) Llegó a un lugar: lo anota (los últimos tres) y, si es una atracción, cuándo la hizo.
+    function remember(v, poi, now) {
+      if (!v.pet || poi.gate) return;
+      const m = memOf(v), key = placeKey(poi);
+      m.recent = [key].concat(m.recent.filter((k) => k !== key)).slice(0, CONFIG.living.recentPenalty.length);
+      const att = attractionOf(poi);
+      if (att) m.did[att] = now;
     }
 
     function startVisit(v, plan, now) {
@@ -985,6 +1084,7 @@
       st.visit = { poi, slot, phase: 'stay', until: now + stay, together }; // sigue nombrando su punto: ocupado mientras dure
       stats.visits.arrived++;
       stats.visits.byPoi[poi.id] = (stats.visits.byPoi[poi.id] || 0) + 1;
+      remember(v, poi, now); // (v1.20.1)
       const dir = facingOf(v);
       if (dir && poi.face) v.flip = poi.face !== dir;
       st.lookAt = act0.look && dir ? now + rand(1500, 3500) : null;
@@ -1236,7 +1336,8 @@
       const lens = C.push[p] ? C.pushRoll : C.roll.concat(C.pushRoll); // si no hay tiro largo, uno corto
       Object.assign(sc, { kind: 'ball', kicks: 0, max: Math.round(span(C.kicks[p] || [1, 2])), phase: 'prep', at: now + 1100, dir: slot.dir });
       const shoot = (t) => {
-        const to = ballTarget(ball, sc.dir, lens);
+        // (v1.20.1) Sin el corrimiento al azar si con él no hay línea (como la consulta de "¿otro tiro?").
+        const to = ballTarget(ball, sc.dir, lens, { by: v }) || ballTarget(ball, sc.dir, lens, { dy: 0, by: v });
         if (!to) { sc.phase = 'end'; finale(v, sc, t); return; }
         faceToward(v, ball.x);
         act(v, 'celebrate', 1, t);
@@ -1254,8 +1355,8 @@
           cue(sc, 'ballBounce', t, ball.x, ball.y);
           // ¿Otro tiro? Si para el mismo lado ya no hay, la rodea y patea hacia el otro; si no hay ninguno, termina.
           let again = sc.kicks < sc.max;
-          if (again && !ballTarget(ball, sc.dir, lens, { dy: 0 })) {
-            if (ballTarget(ball, -sc.dir, lens, { dy: 0 })) sc.dir = -sc.dir; else again = false;
+          if (again && !ballTarget(ball, sc.dir, lens, { dy: 0, by: v })) {
+            if (ballTarget(ball, -sc.dir, lens, { dy: 0, by: v })) sc.dir = -sc.dir; else again = false;
           }
           const goal = { x: ball.x - sc.dir * (again ? C.behind : C.behind + 2), y: ball.y + 1, zone: v.agent.zone };
           // Del otro lado de la pelota: la rodea por abajo (sin pasarle por encima) si ese desvío es transitable.
@@ -1378,8 +1479,11 @@
       const step = (ms, run) => sc.steps.push({ at: now + ms, run });
       // (v1.19.1) De a dos: contentas de estar juntas (el corazón, sea cual sea el rasgo).
       const together = !!(state(v, now).visit && state(v, now).visit.together);
+      // (v1.20.1) Se sumó al picnic de otra (sin invitación): también contenta de estar acompañada.
+      const joined = !together && allViews.some((o) => o !== v && o.behavior && o.behavior.visit && o.behavior.visit.poi === poi && o.behavior.visit.phase === 'stay');
+      if (joined) stats.attractions.picnicJoins++;
       faceToward(v, tx);
-      step(A + 400, (t) => react(v, together || p === 'sociable' ? 'love' : p === 'tranquilo' ? 'dots' : 'note', t));
+      step(A + 400, (t) => react(v, together || joined || p === 'sociable' ? 'love' : p === 'tranquilo' ? 'dots' : 'note', t));
       if (p !== 'tranquilo' || rnd() < 0.4) step(A + 2600, (t) => { faceToward(v, tx); act(v, 'pet', 1, t); });
       fin(A + 5200);
       stats.attractions.picnic++;
@@ -1592,7 +1696,7 @@
         const cd = completed ? span(CONFIG.social.cooldownMs) * traitOf(v).socialCooldown : CONFIG.social.cancelCooldownMs;
         st.socialReadyAt = Math.max(st.socialReadyAt, now + cd);
       });
-      if (completed) onSocial(enc.a, enc.b, enc.kind);
+      if (completed) { onSocial(enc.a, enc.b, enc.kind); pairMem(enc.a, enc.b).together++; } // (v1.20.1)
     }
 
     // B respondió que no: puntos suspensivos y cada una sigue con lo suyo. B no se mueve ni pierde su
@@ -1601,6 +1705,7 @@
       const { a, b } = enc;
       encounters.delete(enc);
       pairAt.set(pairKey(a, b), now);
+      pairMem(a, b).rejectedAt = now; // (v1.20.1) no la vuelve a invitar enseguida (en ningún lugar)
       stats.invites.rejected++;
       const sa = state(a, now), sb = state(b, now);
       sa.encounter = null; sb.encounter = null; sb.invitedBy = null;
@@ -1984,29 +2089,34 @@
       if (st.invitedBy || views.length < 2) w.social = w.company = w.follow = 0;
       if (st.invitedBy) { w.wander *= 0.6; w.visit *= 0.4; }
       if (!allPois().length) w.visit = 0;
-      let mode = pickWeighted(Object.entries(w));
-      if (mode === 'social') {
-        const found = findPartner(v, views, now);
-        if (found) { st.last = 'social'; begin(v, found, now); return; }
-        mode = 'wander';
+      // (v1.20.1) Inquietud acotada: un rato largo libre sin nada que cuente sube visitar, buscar a otra y acompañar.
+      const R = CONFIG.living.restless, k = Math.max(0, Math.min(1, ((st.quietMs || 0) - R.afterMs) / (R.fullMs - R.afterMs)));
+      if (k > 0) for (const m of ['visit', 'social', 'follow']) w[m] *= 1 + (R.max - 1) * k;
+      // Lo que necesita a otra o un lugar puede no poderse ahora (nadie libre cerca, ningún lugar alcanzable). (v1.20.1)
+      // En vez de pasear o descansar sin más, se vuelve a sortear sin eso: gana otra cosa que sí se puede.
+      let mode = null;
+      for (let i = 0; i <= CONFIG.living.redraw && !mode; i++) {
+        const pick = pickWeighted(Object.entries(w)) || 'wander';
+        stats.modes[pick] = (stats.modes[pick] || 0) + 1;
+        if (pick === 'social') {
+          const found = findPartner(v, views, now);
+          if (found) { st.last = 'social'; begin(v, found, now); return; }
+        } else if (pick === 'follow') {
+          const o = views.filter((x) => canFollow(v, x, views, now))
+            .sort((p, q) => Math.hypot(p.agent.x - v.agent.x, p.agent.y - v.agent.y) - Math.hypot(q.agent.x - v.agent.x, q.agent.y - v.agent.y))
+            .find((x) => { const r = route(v.agent, followGoal(x, v) || x.agent); return r && segLen(r, v.agent) <= CONFIG.follow.reach; });
+          if (o && startFollow(v, o, now, span(CONFIG.follow.durMs))) { st.last = 'follow'; return; }
+        } else if (pick === 'company') {
+          const plan = planCompany(v, views, now);
+          if (plan) { st.last = 'company'; stats.company.started++; startVisit(v, plan, now); return; }
+        } else if (pick === 'visit') {
+          const plan = planVisit(v, views, now);
+          if (plan) { st.last = 'visit'; startVisit(v, plan, now); return; }
+        } else { mode = pick; break; }
+        stats.fallbacks[pick] = (stats.fallbacks[pick] || 0) + 1; // no se pudo: otra vez, sin eso
+        w[pick] = 0;
       }
-      if (mode === 'follow') {
-        const o = views.filter((x) => canFollow(v, x, views, now))
-          .sort((p, q) => Math.hypot(p.agent.x - v.agent.x, p.agent.y - v.agent.y) - Math.hypot(q.agent.x - v.agent.x, q.agent.y - v.agent.y))
-          .find((x) => { const r = route(v.agent, followGoal(x, v) || x.agent); return r && segLen(r, v.agent) <= CONFIG.follow.reach; });
-        if (o && startFollow(v, o, now, span(CONFIG.follow.durMs))) { st.last = 'follow'; return; }
-        mode = 'wander';
-      }
-      if (mode === 'company') {
-        const plan = planCompany(v, views, now);
-        if (plan) { st.last = 'company'; stats.company.started++; startVisit(v, plan, now); return; }
-        mode = 'rest'; // nadie tranquilo cerca: descansa sola
-      }
-      if (mode === 'visit') {
-        const plan = planVisit(v, views, now);
-        if (plan) { st.last = 'visit'; startVisit(v, plan, now); return; }
-        mode = 'wander'; // ningún lugar alcanzable desde acá: pasea
-      }
+      mode = mode || 'wander'; // nada se pudo en todas las vueltas: pasea
       st.last = mode;
       if (mode === 'wander') {
         const path = nav.planWander(v.agent, {
@@ -2067,7 +2177,7 @@
         if (st.reaction && now >= st.reaction.until) st.reaction = null;
         // Las de un encuentro las avanza stepEncounter. (v1.13) B mientras A se acerca sólo está reservada
         // (invitedBy) y sigue con lo suyo.
-        if (st.encounter) continue;
+        if (st.encounter) { st.quietMs = 0; continue; }
         if (!available(v)) {
           // (arrastre y celebrate ya pasaron por interrupt; acá llegan dormirse, enfermarse o morir)
           if (st.follow) endFollow(v, now, 'interrupted');
@@ -2075,6 +2185,11 @@
           st.mode = 'idle';
           continue;
         }
+        // (v1.20.1) Inquietud: suma el tiempo libre sin nada que cuente; una estadía o acompañar a otra la vuelven a 0.
+        // Descansar no suma (ni dormir, enferma o en brazos: ésas ni llegan acá).
+        if ((st.visit && st.visit.phase === 'stay') || st.follow) st.quietMs = 0;
+        else if (!st.visit && st.mode !== 'rest') st.quietMs = (st.quietMs || 0) + dt * 1000;
+        if (st.zone !== v.agent.zone) { st.zone = v.agent.zone; st.zoneAt = now; }
         if (st.visit && st.visit.phase === 'stay') {
           if (st.visit.script) stepActivity(v, st.visit.script, now);
           if (st.visit.company) checkCompany(v, now, views); // (v1.13) la otra se fue: se va al rato
@@ -2253,7 +2368,9 @@
     // jugar); si no hay ninguno así, el primero válido. extra.dy: sin el corrimiento al azar (para consultas).
     function ballTarget(ball, dir, lens, extra) {
       const dy = extra && extra.dy != null ? extra.dy : Math.round(rand(-4, 4));
-      const valid = lens.map((len) => ({ x: Math.round(ball.x + dir * len), y: Math.round(ball.y + dy) })).filter((to) => TOYS().rollClear(ball, to, toyCtx()));
+      // (v1.20.1) extra.by: la que patea; la pelota no rueda junto a las demás que están quietas (ver FarmToys.rollClear).
+      const by = extra && extra.by, ctx = toyCtx(by ? { avoid: allViews.filter((o) => o !== by && !o.walking).map((o) => o.agent) } : undefined);
+      const valid = lens.map((len) => ({ x: Math.round(ball.x + dir * len), y: Math.round(ball.y + dy) })).filter((to) => TOYS().rollClear(ball, to, ctx));
       if (!valid.length || (extra && extra.any)) return valid[0] || null;
       const others = toys.filter((t) => t !== ball), C = CONFIG.toys.ball, all = C.roll.concat(C.pushRoll);
       const playable = (to) => [1, -1].some((d) => nav.walkable(to.x - d * C.behind, to.y + 1, 'pradera')
@@ -2537,12 +2654,12 @@
       return sc;
     }
 
-    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, setTerminals, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats,
+    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, setTerminals, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats, memory, canMeet,
       setGates, forceGate, gatePois: () => gatePois, // (v1.19)
       temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
       setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS, // (v1.14)
       setAnomaly, anomalyPoi: ANOMALY_POI, get anomaly() { return anomaly; } }; // (v1.16)
   }
 
-  window.PetBehavior = { CONFIG, PERSONALITIES, createBrain, idleName };
+  window.PetBehavior = { CONFIG, PERSONALITIES, createBrain, idleName, warmGrids };
 })();

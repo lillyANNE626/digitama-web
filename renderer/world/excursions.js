@@ -15,8 +15,8 @@
 // Las posiciones que se guardan son siempre lugares transitables de su mapa (la llegada, el pie de un sendero, al lado
 // de la anomalía, junto a la terminal de casa); nunca el río ni el bote.
 //
-// (v1.20, A Second Home) Con la Granja Pradera abierta, algunas salidas (farmVisitShare) son una visita a la otra
-// granja en vez del bosque: llega junto a la terminal que lleva a la suya y vuelve a su casa igual que del bosque.
+// (v1.20, A Second Home) Con la Granja Pradera abierta, algunas salidas son una visita a la otra granja en vez del
+// bosque (v1.20.1: según el contexto, CONFIG.dest; sin nada en particular, una de cada cuatro, como en la v1.20): llega junto a la terminal que lleva a la suya y vuelve a su casa igual que del bosque.
 // Cada mascota vuelve a su granja (pet.homeFarm), junto a la terminal que lleva a donde estaba. keepHome cuenta por
 // granja. Los senderos y la anomalía son sólo del bosque.
 //
@@ -30,7 +30,12 @@
     quietMs: [15 * MIN, 30 * MIN], // después de que una vuelve, nadie más sale sola por un rato (no salen de a turnos, una tras otra)
     departPerMin: 0.1,             // pasada la pausa, la chance de salir (por minuto, × el rasgo): no sale justo al terminar
     keepHome: 1,                   // por su cuenta no sale si dejaría su granja con menos de tantas (salvo que viva sola ahí)
-    farmVisitShare: 0.25,          // (v1.20) con la Granja Pradera abierta, la parte de las salidas que es a la otra granja
+    // (v1.20.1, A Living World) Con la Granja Pradera abierta hay más lugares y más mascotas: hasta dos de excursión a la
+    // vez, pausas más cortas y el destino según el contexto (destFor). Antes de abrirla, todo como en la v1.19.
+    meadow: { maxAuto: 2, restMs: [10 * MIN, 20 * MIN], quietMs: [5 * MIN, 12 * MIN] },
+    // Pesos del destino (destFor): el bosque (1) y la otra granja (farm: sin nada en particular, 1 de cada 4 salidas, la
+    // parte de la v1.20), cada uno × lo que pasa allá y × su rasgo.
+    dest: { farm: 1 / 3, empty: 0.3, toys: 1.4, sociable: 1.8, curious: 1.5, anomaly: 2, again: 0.4 },
     // Por rasgo: go (ganas de salir), rest (la pausa en casa) y trip (lo largo de la excursión). Ninguno queda afuera.
     trait: {
       curioso: { go: 1.6, rest: 0.85, trip: 1.15 },
@@ -64,7 +69,9 @@
   function urgent(pet) {
     return !!pet && (!!pet.sick || calls(pet) > 0 || num(pet.hunger, 50) < CONFIG.urgent.hunger || num(pet.energy, 50) < CONFIG.urgent.energy);
   }
-  const restFor = (pet, rnd) => Math.round(span(CONFIG.restMs, rnd) * traitOf(pet).rest);
+  // (v1.20.1) open: la Granja Pradera abierta (pausas de CONFIG.meadow).
+  const restFor = (pet, rnd, open) => Math.round(span(open ? CONFIG.meadow.restMs : CONFIG.restMs, rnd) * traitOf(pet).rest);
+  const meadowOpen = (farm) => { const h = H(); return !!(h && h.reachable && h.reachable(farm, 'frontier_farm')); };
   const tripFor = (pet, rnd) => Math.round(Math.max(CONFIG.tripMs[0], Math.min(CONFIG.tripMs[1], span(CONFIG.tripMs, rnd) * traitOf(pet).trip)));
 
   // ---- Lugares (mapas y navegación, sin pantalla) ----
@@ -139,8 +146,10 @@
     const p = homeSpot(t.area, h.homeOf(pet), farm, petId);
     if (pet && p) { pet.farmX = p.x; pet.farmY = p.y; pet.farmZone = p.zone; }
     const tr = h.ensure(farm).trips;
-    tr.rest[petId] = tr.clock + restFor(pet, rnd);
-    if (t.auto) tr.quiet = tr.clock + Math.round(span(CONFIG.quietMs, rnd)); // la próxima excursión de cualquiera, más tarde
+    const open = meadowOpen(farm);
+    tr.rest[petId] = tr.clock + restFor(pet, rnd, open);
+    if (t.auto) tr.quiet = tr.clock + Math.round(span(open ? CONFIG.meadow.quietMs : CONFIG.quietMs, rnd)); // la próxima excursión de cualquiera, más tarde
+    recentOf(farm).set(petId, t.area); // (v1.20.1) a dónde fue (la sesión): la próxima, mejor otro lugar
     if (tr.inv && tr.inv.pet === petId) tr.inv = null;
     return true;
   }
@@ -178,11 +187,13 @@
     if (!h || !farm || !(ms > 0)) return out;
     env = env || {};
     const rnd = env.rnd || Math.random, live = env.live || (() => false), busy = env.busy || (() => false);
+    const going = env.going || (() => false); // (v1.20.1) en pantalla, caminando ya a una salida (todavía en casa)
+    const open = meadowOpen(farm);
     const hz = h.ensure(farm), tr = hz.trips, pets = farm.pets || [];
     tr.clock += ms;
     const now = tr.clock;
     // Una pausa por mascota: la que no tiene (nueva, o recién cargada de una versión anterior) empieza con una entera.
-    for (const p of pets) if (!Number.isFinite(tr.rest[p.id])) tr.rest[p.id] = now + restFor(p, rnd);
+    for (const p of pets) if (!Number.isFinite(tr.rest[p.id])) tr.rest[p.id] = now + restFor(p, rnd, open);
     for (const id of Object.keys(tr.rest)) if (!pets.some((p) => p.id === id)) delete tr.rest[id];
     const leaving = new Set();
     // De visita: volver (terminó, algo urgente, o ya iba a casa) o seguir por el sendero. Sólo las que salieron solas
@@ -213,35 +224,55 @@
     } else tr.inv = null;
     // Salir: de a una, si nadie más está de excursión por su cuenta y el bosque está desbloqueado. (v1.20) Sin dejar su
     // granja con menos de keepHome (salvo que viva sola ahí); a veces, de visita a la otra granja.
-    const autos = h.awayIds(farm).filter((id) => h.awayOf(farm, id).auto).length;
-    if (autos < CONFIG.maxAuto && now >= (tr.quiet || 0) && h.unlocked(farm, 'data_forest') && h.playable('data_forest')) {
-      const home = pets.filter((p) => !h.awayOf(farm, p.id));
-      const atHome = (f) => home.filter((p) => h.homeOf(p) === f).length;
-      const order = home.filter((p) => atHome(h.homeOf(p)) > CONFIG.keepHome || h.residentsOf(farm, h.homeOf(p)).length === 1).sort(() => rnd() - 0.5);
+    // (v1.20.1) Con la Granja Pradera abierta, hasta CONFIG.meadow.maxAuto a la vez; las que ya caminan a una salida (en
+    // pantalla) cuentan como idas, y dos que salen en el mismo tick nunca dejan su granja con menos de keepHome.
+    const autos = h.awayIds(farm).filter((id) => h.awayOf(farm, id).auto).length + pets.filter((p) => !h.awayOf(farm, p.id) && going(p.id)).length;
+    const maxAuto = open ? CONFIG.meadow.maxAuto : CONFIG.maxAuto;
+    if (autos < maxAuto && now >= (tr.quiet || 0) && h.unlocked(farm, 'data_forest') && h.playable('data_forest')) {
+      const home = pets.filter((p) => !h.awayOf(farm, p.id) && !going(p.id));
+      const out0 = new Set();
+      const atHome = (f) => home.filter((p) => h.homeOf(p) === f && !out0.has(p.id)).length;
+      const may = (p) => atHome(h.homeOf(p)) > CONFIG.keepHome || h.residentsOf(farm, h.homeOf(p)).length === 1;
+      const order = home.filter(may).sort(() => rnd() - 0.5);
       for (const p of order) {
+        if (autos + out0.size >= maxAuto) break;
+        if (out0.size && !may(p)) continue; // la otra que sale en este tick ya dejó su granja justa
         if (now < tr.rest[p.id] || !canDepart(p) || busy(p.id)) continue;
         if (rnd() < 1 - Math.exp(-CONFIG.departPerMin * traitOf(p).go * ms / MIN)) {
           out.push({ type: 'depart', pet: p.id, area: destFor(farm, p, rnd), until: now + tripFor(p, rnd) });
-          break;
+          out0.add(p.id);
+          if (!open) break; // antes de la Pradera, de a una (como en la v1.19)
         }
       }
     }
     return out;
   }
 
-  // (v1.20) A dónde sale por su cuenta: el bosque, o (farmVisitShare de las veces, con la Granja Pradera abierta) la otra
-  // granja.
+  // (v1.20) A dónde sale por su cuenta: el bosque, o la otra granja (con la Granja Pradera abierta).
+  // (v1.20.1) Según el contexto (CONFIG.dest): la otra granja tira más si hay alguien allá (y menos si está vacía), si
+  // tiene juguetes puestos y para una sociable; el bosque, para una curiosa o con una anomalía esperando. El lugar al que
+  // fue la última vez (en la sesión) tira menos: van variando.
+  const recents = new WeakMap(); // farm → (petId → área de su última excursión): la sesión, no se guarda
+  const recentOf = (farm) => { let m = recents.get(farm); if (!m) recents.set(farm, (m = new Map())); return m; };
   function destFor(farm, pet, rnd) {
     const h = H(), other = h.FARMS.find((f) => f !== h.homeOf(pet));
     if (!other || !h.reachable(farm, other) || !h.reachable(farm, 'frontier_farm')) return 'data_forest';
-    return (rnd || Math.random)() < CONFIG.farmVisitShare ? other : 'data_forest';
+    const D = CONFIG.dest, last = recentOf(farm).get(pet.id);
+    const there = (farm.pets || []).filter((p) => p.id !== pet.id && h.placeOf(farm, p.id).area === other).length;
+    const toys = Object.values(farm.props || {}).filter((t) => t && t.state === 'placed' && (t.farm || 'home') === other).length;
+    let farmW = D.farm * (there ? 1 : D.empty) * (toys >= 2 ? D.toys : 1) * (pet.personality === 'sociable' ? D.sociable : 1);
+    let forestW = (pet.personality === 'curioso' ? D.curious : 1) * (farm.forest && farm.forest.anomaly ? D.anomaly : 1);
+    if (last === other) farmW *= D.again;
+    if (last === 'data_forest') forestW *= D.again;
+    return (rnd || Math.random)() * (farmW + forestW) < farmW ? other : 'data_forest';
   }
 
   // Ejecuta una intención ya, sin pantalla (nadie la ve). Devuelve qué pasó ({ type, pet, … }) o null.
   function apply(farm, it, rnd) {
     if (!it) return null;
-    if (it.type === 'depart') return depart(farm, it.pet, it.area, { auto: true, until: it.until }) ? { type: 'depart', pet: it.pet, area: it.area } : null;
-    if (it.type === 'return') { const t = H().awayOf(farm, it.pet), area = t && t.area; return goHome(farm, it.pet, rnd) ? { type: 'return', pet: it.pet, area, auto: it.auto, why: it.why } : null; }
+    if (it.type === 'depart') return depart(farm, it.pet, it.area, { auto: true, until: it.until }) ? { type: 'depart', pet: it.pet, area: it.area, auto: true } : null;
+    // (v1.20.1) from: la sección de la que vuelve (para que la granja sepa si lo vio).
+    if (it.type === 'return') { const t = H().awayOf(farm, it.pet), area = t && t.area, from = t && sectionNow(farm, it.pet); return goHome(farm, it.pet, rnd) ? { type: 'return', pet: it.pet, area, from, auto: it.auto, why: it.why } : null; }
     if (it.type === 'hop') { const from = sectionNow(farm, it.pet); return hop(farm, it.pet, it.to) ? { type: 'hop', pet: it.pet, from, to: it.to } : null; }
     if (it.type === 'discover') { const r = discover(farm, it.pet, it.key); return r ? Object.assign({ type: 'discover', pet: it.pet }, r) : null; }
     return null;
@@ -268,7 +299,8 @@
     const intents = tick(farm, ms, {
       rnd,
       live: (id) => !!(sc && sc.isLive && sc.isLive(id)),
-      busy: (id) => !!(sc && sc.isBusy && sc.isBusy(id))
+      busy: (id) => !!(sc && sc.isBusy && sc.isBusy(id)),
+      going: (id) => !!(sc && sc.isGoing && sc.isGoing(id)) // (v1.20.1)
     });
     const done = [];
     let changed = false;

@@ -68,6 +68,11 @@
   const rand = (a, b) => a + Math.random() * (b - a);
   const sfx = (name, opts) => window.audioManager && window.audioManager.play(name, opts); // audio/audioManager.js
   const t = (k, p) => window.I18n.t(k, p); // textos en el idioma actual (i18n.js)
+  // (v1.20.1) Fuera de cámara: cada cuánto se avanza un lugar ocupado que no se mira, en pasos de stepMs, con un tope por
+  // pasada (una pausa larga no se recupera de golpe).
+  // gridMs: lo que se gasta por pasada en armar las grillas de rutas de un lugar nunca recorrido (mientras, espera).
+  const OFFSCREEN = { everyMs: 250, stepMs: 100, maxCatchMs: 1000, gridMs: 4 };
+  const OFF_SWAP = ['locId', 'locMap', 'nav', 'brain', 'events', 'views', 'mats', 'toys', 'attractions', 'checkedAnomaly', 'anomalyBorn', 'terms', 'digiFx', 'offscreen'];
   const SFX_VIEW_MARGIN = 24; // px del mapa: un sonido autónomo se oye si su efecto está en cuadro (o casi)
   // (v1.16) Canasta: margen (px del mapa) alrededor de su dibujo en el que soltar un juguete lo guarda; y hasta
   // dónde se busca lugar para sacar uno (primero cerca, después un poco más lejos).
@@ -157,32 +162,7 @@
       if (!this.attractions) this.attractions = window.ForestAttractions ? window.ForestAttractions.instances(this.map) : [];
       this.mats = this.mats || []; // (v1.8) mantas de la sesión: sobreviven a salir y volver a la granja
       this.digiFx = []; // (v1.16) efectos de materializar, guardar y sacar (world/farmDiscovery.js)
-      this.brain = this.brain || window.PetBehavior.createBrain(this.nav, {
-        fx: this.effects,
-        onMove: (v) => this.saveAgent(v.pet, v.agent),
-        onSocial: (a, b) => { // una vez por encuentro completo (no por participante)
-          for (const v of [a, b]) window.PetCore.socialBonus(v.pet); // se guarda con el autosave
-          sfx('social');
-        },
-        onSfx: (name, e) => this.activitySfx(name, e), // (v1.7.1) una vez por evento de actividad
-        onToy: (t) => this.saveToy(t), // (v1.14) la pelota terminó de rodar: su lugar se guarda
-        // (v1.19.1) Fue a jugar con un juguete que le soltaste: vínculo (con su pausa: PetCore.playBond). Si sube de
-        // nivel, el aviso de siempre. Se guarda con el autosave.
-        onDropPlay: (v) => {
-          const r = window.PetCore.playBond(v.pet);
-          if (r.events.length) this.onStateChange({ [v.pet.id]: r.events });
-          return r.pts;
-        },
-        onDiscover: (v, a, now) => this.discover(v, a, now), // (v1.16) empieza la reconstrucción de la anomalía
-        // (v1.18) Juguetes del bosque: una burbuja que revienta, las campanitas con el viento (sonido, si se ven).
-        onToyEvent: (ev) => this.toyEvent(ev),
-        gust: (x, y, t) => (this.events ? this.events.gustAt(x, y, t) : false),
-        // (v1.18) Atracciones del bosque: despertar el monumento (si no está en su pausa), si se puede ahora, y la noche.
-        onAttraction: (kind, v, at) => this.wakeAttraction(kind, at, v),
-        attractionReady: (kind) => this.attractionReady(kind),
-        onGate: (v, gate, at) => this.onGate(v, gate, at), // (v1.19) llegó a la salida y la tocó: se va
-        night: () => { const l = this.world ? this.world.light() : null; return l ? l.night : 0; }
-      });
+      this.brain = this.brain || this.makeBrain();
       // (v1.8) Microeventos: las hojas del viento son efectos; cuando uno se nota, las mascotas libres
       // y cerca pueden reaccionar (brain.wonder).
       this.events = this.events || window.FarmEvents.createEvents({
@@ -212,6 +192,50 @@
       this.ready = true;
       this.syncTerminals(performance.now()); // (v1.17) ahora sí: si hay una terminal nueva, se materializa a la vista
       engine.requestRender();
+    },
+
+    // El cerebro de un lugar (world/petBehavior.js). (v1.20.1) Lo usa también la simulación fuera de cámara (cada lugar
+    // ocupado tiene el suyo): sus efectos y sonidos sólo salen en el lugar que se mira (fxProxy, this.offscreen).
+    makeBrain(extra) {
+      return window.PetBehavior.createBrain(this.nav, Object.assign({
+        fx: this.fxProxy(),
+        onMove: (v) => this.saveAgent(v.pet, v.agent),
+        onSocial: (a, b) => { // una vez por encuentro completo (no por participante)
+          if (this.offscreen) return; // (v1.20.1) fuera de cámara: sin sonido ni bonus (sólo sigue la vida; nada se gana)
+          for (const v of [a, b]) window.PetCore.socialBonus(v.pet); // se guarda con el autosave
+          sfx('social');
+        },
+        onSfx: (name, e) => this.activitySfx(name, e), // (v1.7.1) una vez por evento de actividad
+        onToy: (t) => this.saveToy(t), // (v1.14) la pelota terminó de rodar: su lugar se guarda
+        // (v1.19.1) Fue a jugar con un juguete que le soltaste: vínculo (con su pausa: PetCore.playBond). Si sube de
+        // nivel, el aviso de siempre. Se guarda con el autosave.
+        onDropPlay: (v) => {
+          const r = window.PetCore.playBond(v.pet);
+          if (r.events.length) this.onStateChange({ [v.pet.id]: r.events });
+          return r.pts;
+        },
+        onDiscover: (v, a, now) => this.discover(v, a, now), // (v1.16) empieza la reconstrucción de la anomalía
+        // (v1.18) Juguetes del bosque: una burbuja que revienta, las campanitas con el viento (sonido, si se ven).
+        onToyEvent: (ev) => this.toyEvent(ev),
+        gust: (x, y, t) => (this.events ? this.events.gustAt(x, y, t) : false),
+        // (v1.18) Atracciones del bosque: despertar el monumento (si no está en su pausa), si se puede ahora, y la noche.
+        onAttraction: (kind, v, at) => this.wakeAttraction(kind, at, v),
+        attractionReady: (kind) => this.attractionReady(kind),
+        onGate: (v, gate, at) => this.onGate(v, gate, at), // (v1.19) llegó a la salida y la tocó: se va
+        night: () => { const l = this.world ? this.world.light() : null; return l ? l.night : 0; },
+        // (v1.20.1) La memoria de la sesión (lugares recientes, atracciones hechas, parejas), la misma en todos los lugares.
+        memory: this.brainMemory || (this.brainMemory = { pets: new Map(), pairs: new Map() })
+      }, extra));
+    },
+    // Efectos del entorno para un cerebro: los de la granja, salvo mientras se simula un lugar que no se mira (ahí no
+    // aparece nada: se verían en el lugar equivocado). Quitar o limpiar siempre pasa (no hace daño).
+    fxProxy() {
+      const E = () => this.effects;
+      return {
+        spawn: (...a) => (this.offscreen || !E() ? null : E().spawn(...a)),
+        remove: (...a) => (E() ? E().remove(...a) : undefined),
+        clear: (...a) => (E() ? E().clear(...a) : undefined)
+      };
     },
 
     exit() {
@@ -304,6 +328,11 @@
       return id || (locs[t.area] ? t.area : 'home');
     },
     petsAt(loc) { return this.farm.pets.filter((p) => this.locOf(p.id) === loc); },
+    // (v1.20.1) El id del lugar (LOCATIONS) de un área y su sección (sin sección, la primera).
+    locFor(area, section) {
+      const locs = LOCATIONS();
+      return Object.keys(locs).find((k) => locs[k] && locs[k].area === area && (!section || !locs[k].section || locs[k].section === section)) || area;
+    },
     // (v1.19) El lugar que se muestra: el que mira la cámara (viewLoc) mientras haya alguien ahí; si no, el de la elegida.
     // (v1.20) Una granja elegida para mirar (observe, el botón de granjas) se muestra aunque esté vacía.
     wantedLocation() {
@@ -360,6 +389,76 @@
         if (v.anim) v.anim.play(this.idleName(v));
       }
     },
+    // ---- Fuera de cámara (v1.20.1, A Living World) ----
+    // Los lugares ocupados que no se miran siguen vivos: cada uno con su cerebro (el de su stash, o uno nuevo si nunca se
+    // miró), en pasos cortos y a poca frecuencia (OFFSCREEN). Nada se dibuja ni suena ni pide frames (inView y fxProxy
+    // con this.offscreen); los encuentros no dan bonus y nadie investiga anomalías (las del bosque las encuentra
+    // world/excursions.js, como siempre; la de casa espera a que se la mire): nada se gana dos veces. Las posiciones se
+    // guardan como en pantalla (saveAgent); al mirar el lugar, se retoma tal cual (resetLocation con su stash).
+    simulateOffscreen(now) {
+      if (!this.farm || !this.locId || this.offscreen || this.transition) return;
+      if (this.offAt != null && now - this.offAt < OFFSCREEN.everyMs) return;
+      this.offAt = now;
+      for (const loc of Object.keys(LOCATIONS())) {
+        if (loc === this.locId || !LOCATIONS()[loc]) continue;
+        const pets = this.petsAt(loc), s = this.stash && this.stash[loc];
+        // Ocupado, o recién vaciado (las que se fueron se olvidan una vez: su encuentro, el bote).
+        if (pets.length || (s && s.views && s.views.size)) this.runOffscreen(loc, pets, now);
+      }
+    },
+    runOffscreen(loc, pets, now) {
+      const keep = {};
+      for (const k of OFF_SWAP) keep[k] = this[k];
+      this.stash = this.stash || {};
+      const s = this.stash[loc] || {};
+      try {
+        this.locId = loc; this.locMap = LOCATIONS()[loc]; this.offscreen = loc;
+        this.nav = s.nav || window.FarmNav.createNav(this.locMap);
+        this.views = s.views || new Map();
+        this.mats = s.mats || []; this.toys = s.toys || [];
+        this.attractions = s.attractions || (window.ForestAttractions ? window.ForestAttractions.instances(this.locMap) : []);
+        this.events = s.events || null; this.checkedAnomaly = s.checkedAnomaly || null; this.anomalyBorn = null; this.digiFx = []; this.terms = [];
+        this.brain = s.brain || this.makeBrain();
+        if (this.brain.anomaly) this.brain.setAnomaly(null);
+        // Quiénes están: las que se fueron se olvidan (su encuentro se cierra); las que llegaron, con una vista mínima.
+        const ids = new Set(pets.map((p) => p.id));
+        for (const [id, v] of [...this.views]) if (!ids.has(id)) { this.brain.forget(v, now); this.views.delete(id); }
+        pets.forEach((pet, i) => { const v = this.views.get(pet.id); if (v) v.pet = pet; else this.views.set(pet.id, this.stubView(pet, i, now)); });
+        // Un lugar que nunca se miró: sus juguetes y terminales, una vez. Las camas no se colocan fuera de cámara (cuesta:
+        // caminos a cada lugar posible); las de un lugar ya mirado siguen en su stash.
+        if (!s.brain) { this.brain.setMats(this.mats); this.syncToys(); this.syncTerminals(now); if (this.brain.anomaly) this.brain.setAnomaly(null); }
+        this.reconcile(); // lo que movió world/excursions.js mientras tanto
+        // Sus grillas de rutas, de a poco: hasta tenerlas, el lugar espera (quietas, como antes de la v1.20.1).
+        if (!window.PetBehavior.warmGrids(this.nav, OFFSCREEN.gridMs)) { s.simAt = now; return this.keepStash(loc, s); }
+        const views = [...this.views.values()].filter((v) => v.anim);
+        let t = Math.max(s.simAt || now - OFFSCREEN.stepMs, now - OFFSCREEN.maxCatchMs);
+        while (t + OFFSCREEN.stepMs <= now) {
+          t += OFFSCREEN.stepMs;
+          this.brain.update(views, t, OFFSCREEN.stepMs / 1000);
+          this.updateBoat(views, t);
+          for (const v of views) v.anim.update(t);
+        }
+        s.simAt = t;
+        this.keepStash(loc, s);
+      } catch (e) {
+        console.warn('[farm] fuera de cámara', loc, e);
+      } finally {
+        for (const k of OFF_SWAP) this[k] = keep[k];
+      }
+    },
+    keepStash(loc, s) {
+      Object.assign(s, { nav: this.nav, brain: this.brain, events: this.events, views: this.views, mats: this.mats, toys: this.toys, attractions: this.attractions, checkedAnomaly: this.checkedAnomaly });
+      this.stash[loc] = s;
+    },
+    // Una vista sin sprite para una que está en un lugar que no se mira: los cuadros de FRAME_MAP (sin la imagen) le dan
+    // sus animaciones y tiempos al cerebro. Al mirar el lugar, syncViews le carga el sprite (species todavía no está).
+    stubView(pet, i, now) {
+      const fr = (window.FRAME_MAP && (window.FRAME_MAP[pet.species] || window.FRAME_MAP.tsunomon)) || {};
+      const v = { pet, agent: this.loadAgent(pet, i), walking: false, nextWalkAt: now + rand(...PAUSE_MS), flip: false, celebrating: false, bobStart: now, frames: fr, scale: 1 };
+      v.usable = new Set(Object.keys(fr).filter((k) => Array.isArray(fr[k]) && fr[k].length));
+      v.anim = window.createAnimator(fr, 'idle');
+      return v;
+    },
     // (v1.19) Cámara de seguimiento: muestra el lugar donde está la mascota (no la mueve) y la sigue. Devuelve si cambió
     // de lugar. how: { idle } (la cámara automática: sigue siendo automática después).
     track(petId, how) {
@@ -396,7 +495,7 @@
         const has = (d) => (main ? h.shown.includes(d.area) : d.area === 'home' || H.unlocked(this.farm, d.area));
         this.terms = defs.filter((d) => has(d) || (show && show.area === d.area))
           .map((d) => Object.assign({}, d, show && show.area === d.area ? { appear: show.appear, bornAt: show.start } : {}));
-        if (main && !show && this.active && this.ready && this.bg) {
+        if (main && !show && this.active && this.ready && this.bg && !this.offscreen) {
           const next = H.pendingShow(this.farm).find((a) => defs.some((d) => d.area === a));
           if (next) this.showTerminal(defs.find((d) => d.area === next), now);
         }
@@ -623,6 +722,8 @@
       return this.goNow(petId, gate, opts);
     },
     deps() { return (this.departing = this.departing || new Map()); },
+    // (v1.20.1) Camina a una salida (todavía no se fue): world/excursions.js la cuenta como ida.
+    isGoing(petId) { return this.deps().has(petId); },
     // Llegó a la salida y la tocó (petBehavior: el guion 'gate', desde brain.update): se va apenas termina el update
     // (updateDepartures), no a mitad de él. Devuelve si se va.
     onGate(v) {
@@ -732,6 +833,10 @@
       this.markHot(to);
       if (to === this.locId) (this.arrivals = this.arrivals || new Set()).add(r.pet);
       const H = window.Horizons, toFarm = r.type === 'depart' && H && H.isFarm && H.isFarm(r.area); // (v1.20) de visita a la otra granja
+      // (v1.20.1) Avisos discretos: con más excursiones, una salida o una vuelta sola se avisa sólo si toca el lugar que se
+      // mira (sale de acá o llega acá). Las que pidió el jugador y los hallazgos, siempre.
+      const from = r.type === 'depart' ? this.homeOf(pet) : r.type === 'return' ? this.locFor(r.area, r.from) : null;
+      if (r.auto && (r.type === 'depart' || r.type === 'return') && to !== this.locId && from !== this.locId) { if (this.engine) this.engine.requestRender(); return; }
       if (r.type === 'depart') this.flashNotice(toFarm && to === this.locId ? r.pet : null, { icon: 'star', priority: 5, text: toFarm ? t('farm.trip.visit', { name, area: t(AREA_NAME[r.area]) }) : t('farm.trip.left', { name }) });
       else if (r.type === 'return') this.flashNotice(to === this.locId ? r.pet : null, { icon: 'home', priority: 5, text: t('farm.travel.back', { name }) });
       else if (r.type === 'discover') {
@@ -744,7 +849,9 @@
     // salida); 'busy' si ahora no (en brazos, un encuentro, algo importante: otro tick). null: no está acá (que la aplique
     // excursions, sin pantalla).
     takeIntent(it) {
-      if (!this.isLive(it.pet)) return null;
+      // (v1.20.1) Una de un lugar que no se mira, en algo que no se corta (el bote, el picnic, un encuentro): otro tick.
+      // Si no, la aplica world/excursions.js como siempre.
+      if (!this.isLive(it.pet)) return this.isBusy(it.pet) ? 'busy' : null;
       if (it.type === 'discover') return 'busy'; // en pantalla la investiga el cerebro, con la anomalía a la vista
       if (this.deps().has(it.pet) || this.transition) return 'busy';
       if (it.type !== 'return' && this.isBusy(it.pet)) return 'busy';
@@ -758,10 +865,14 @@
     // (v1.19) ¿En algo que no se corta para irse? En brazos, celebrando, una acción del panel, un encuentro, o una
     // actividad importante (la anomalía, el bote, el monumento, el picnic, las luciérnagas). Sólo en pantalla.
     isBusy(petId) {
+      // (v1.20.1) Las de un lugar que no se mira también (sigue vivo: no se las saca de un picnic o del bote).
+      if (!this.isLive(petId)) { const s = this.stash && this.stash[this.locOf(petId)], o = s && s.views && s.views.get(petId); return !!(o && this.busyView(o)); }
       const v = this.views && this.views.get(petId);
-      if (!v || !this.isLive(petId)) return false;
+      return !!v && (this.busyView(v) || this.deps().has(petId));
+    },
+    busyView(v) {
       const st = v.behavior || {}, sc = st.visit && st.visit.phase === 'stay' && st.visit.script;
-      return !!(v.held || v.celebrating || v.sharedId != null || st.encounter || st.invitedBy || this.deps().has(petId)
+      return !!(v.held || v.celebrating || v.sharedId != null || st.encounter || st.invitedBy
         || (sc && ['anomaly', 'boat', 'boatWatch', 'monument', 'picnic', 'fireflies', 'gate'].includes(sc.kind))
         || (st.visit && st.visit.poi && st.visit.poi.anomaly));
     },
@@ -814,11 +925,11 @@
       if (kind === 'boat') {
         const calls = v && Object.keys(v.pet.calls || {}).length; // con un llamado de cuidados, no sube
         const ride = A && a && v && !calls ? A.board(a, v.pet.id, at, this.rideScale(v), v.agent) : null;
-        if (ride) { a.ride.species = v.pet.species; if (this.engine) this.engine.requestRender(); }
+        if (ride) { a.ride.species = v.pet.species; if (this.engine && !this.offscreen) this.engine.requestRender(); }
         return ride;
       }
       const on = !!(A && a && A.activate(a, at));
-      if (on && this.engine) this.engine.requestRender();
+      if (on && this.engine && !this.offscreen) this.engine.requestRender();
       return on;
     },
     // Escala a bordo (0 … 1): que su pose quieta y su paso entren en el bote (BOAT.passenger, px de pantalla).
@@ -914,12 +1025,15 @@
           ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy); ctx.closePath(); ctx.fill();
         }
         ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        // (v1.20.1) En reposo, más chicas y tenues, con un latido lento (se ven sin dominar el paisaje); encendidas (el
+        // mouse, una mascota que se va por ahí), como siempre.
+        const lit = hover || this.trailLit(tr), z = lit ? 1 : 0.7;
         for (let i = 0; i < 3; i++) {
-          const k = 0.5 + 0.5 * Math.sin(now / 260 - i * 0.9), x = f.x + dir * (i - 1) * 9;
-          ctx.globalAlpha = (hover ? 0.75 : 0.45) + 0.4 * k;
-          for (const [w, c] of [[5, '#0d1626'], [2.5, '#7ff6ff']]) {
+          const k = lit ? 0.5 + 0.5 * Math.sin(now / 260 - i * 0.9) : 0.5 + 0.5 * Math.sin(now / 700 - i * 0.9), x = f.x + dir * (i - 1) * 9 * z;
+          ctx.globalAlpha = lit ? (hover ? 0.75 : 0.6) + 0.25 * k : 0.3 + 0.2 * k;
+          for (const [w, c] of [[5 * z, '#0d1626'], [2.5 * z, '#7ff6ff']]) {
             ctx.lineWidth = w; ctx.strokeStyle = c;
-            ctx.beginPath(); ctx.moveTo(x - dir * 4, f.y - 6); ctx.lineTo(x + dir * 3, f.y); ctx.lineTo(x - dir * 4, f.y + 6); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x - dir * 4 * z, f.y - 6 * z); ctx.lineTo(x + dir * 3 * z, f.y); ctx.lineTo(x - dir * 4 * z, f.y + 6 * z); ctx.stroke();
           }
         }
         if (hover) {
@@ -1144,7 +1258,7 @@
       // Las camas son de todas las mascotas de la granja, aunque una esté de visita (su cama la espera). (v1.20) De las
       // que viven en esta granja: cada una tiene la suya en su casa.
       const r = P.assignBeds(this.farm.pets.filter((p) => this.homeOf(p) === this.farmId()), this.mats, {
-        nav: this.nav, map: this.map, reachable: (p) => !!this.brain.route(from, p), avoid: this.toyPoints()
+        nav: this.nav, map: this.map, reachable: (p) => !!this.brain.route(from, p), avoid: this.toyPoints(), avoidNew: this.pendingToys()
       });
       this.mats = r.mats;
       this.brain.setMats(this.mats);
@@ -1163,6 +1277,20 @@
       return a && (!FD || FD.sectionOfAnomaly(a) === this.map.section) ? a : null; // (v1.18) sólo en su sección
     },
     toyPoints() { const a = this.anomaly(); return (this.toys || []).map((t) => ({ x: t.x, y: t.y })).concat(a ? [{ x: a.x, y: a.y }] : []); },
+    // (v1.20.1) Con los juguetes todavía sin armar (al entrar, syncMats va antes que syncToys), una cama nueva evita igual
+    // sus lugares guardados (y el de la canasta, o el del mapa): así no desplaza ninguno. Sólo al colocar camas nuevas
+    // (FarmProps.assignBeds, avoidNew): las que ya están no se mueven por eso.
+    pendingToys() {
+      const T = window.FarmToys;
+      if (!T || !this.isHome() || (this.toys && this.toys.length)) return [];
+      const props = (this.farm && this.farm.props) || {}, farmId = this.farmId() || 'home', pts = [];
+      for (const kind of T.ORDER) {
+        const s = props[T.propKey(kind, farmId)];
+        if (kind === 'basket') { const at = s && Number.isFinite(s.x) ? s : this.map.basket; if (at) pts.push({ x: at.x, y: at.y }); continue; }
+        if (s && Number.isFinite(s.x) && Number.isFinite(s.y) && (!s.state || s.state === 'placed') && (s.farm === 'frontier_farm' ? 'frontier_farm' : 'home') === farmId) pts.push({ x: s.x, y: s.y });
+      }
+      return pts;
+    },
     toyContext(withAnomaly = true) {
       const spawn = this.map.spawn, from = { x: spawn.x, y: spawn.y, zone: spawn.zone, path: [] }, a = withAnomaly && this.anomaly();
       return { nav: this.nav, map: this.map, mats: this.mats, toys: a ? this.toys.concat([{ kind: a.kind, x: a.x, y: a.y, anomaly: true }]) : this.toys, reachable: (p) => !!this.brain.route(from, p), farmId: this.farmId() || 'home' };
@@ -1179,15 +1307,16 @@
     },
     saveToy(t) {
       this.farm.props = this.farm.props || {};
-      if (t.fixed) return; // (v1.20) la canasta fija de la Pradera no se guarda (props.basket es la de la DigiFarm)
-      this.farm.props[t.kind] = window.FarmToys.propOf(t.kind, t.x, t.y, this.farmId() || 'home');
+      // (v1.20.1) Cada granja guarda el lugar de su canasta (la de la Pradera, en props.meadowBasket).
+      const T = window.FarmToys, farmId = this.farmId() || 'home';
+      this.farm.props[T.propKey(t.kind, farmId)] = T.propOf(t.kind, t.x, t.y, farmId);
       if (this.GS) this.GS.saveFarm(this.farm);
     },
     // (v1.16) La canasta muestra lo que tiene guardado (vacía, uno, dos o más).
     updateBasket() {
       const b = window.FarmToys && window.FarmToys.byKind(this.toys, 'basket');
       if (b && window.FarmDiscovery) b.stored = window.FarmDiscovery.counts(this.farm.props).stored;
-      if (this.basketPanel) this.renderBasket();
+      if (this.basketPanel && !this.offscreen) this.renderBasket(); // (v1.20.1) el panel es el del lugar que se ve
     },
 
     // ---- Descubrimientos (v1.16, world/farmDiscovery.js) ----
@@ -1495,7 +1624,6 @@
     // cercano); si no, vuelve. Al empezar a moverlo, lo que lo estaba usando se corta (brain.toyGrabbed).
     startToyDrag(t, x, y) {
       if (t.back || t.appear) return false; // (v1.16) materializándose: todavía no se agarra
-      if (t.fixed) { this.toyDrag = { toy: t, fixed: true, offset: { dx: 0, dy: 0 }, start: { x, y }, moved: false }; return true; } // (v1.20) sólo un click
       const p = this.mapPoint(x, y);
       this.toyDrag = { toy: t, offset: { dx: p.x - t.x, dy: p.y - t.y }, start: { x, y }, moved: false };
       return true;
@@ -1603,7 +1731,7 @@
       // del walk (ej. celebrate: un giro con los sprites de mapa).
       v.usable = new Set(Object.keys(frames).filter((k) => Array.isArray(frames[k]) && frames[k].length
         && (!v.mapOnly || maxH(k) <= walkH * MAP_SIZE_TOLERANCE)));
-      const hadBehavior = !!v.behavior;
+      const hadBehavior = !!v.behavior && v.species != null; // (v1.20.1) una vista de fuera de cámara sigue con lo suyo
       v.anim = window.createAnimator(frames, v.walking ? 'walk' : this.idleName(v));
       v.acting = false; v.actToken = null;
       // Cambió de especie (evolución, admin): lo que estaba haciendo usaba el animador anterior.
@@ -2038,6 +2166,7 @@
 
     // ¿(x, y) del mapa está dentro de lo que muestra la cámara (más un margen)?
     inView(x, y, margin) {
+      if (this.offscreen) return false; // (v1.20.1) el lugar que se simula no es el que se ve
       const vw = this.viewW, vh = this.viewH;
       if (vw == null || this.camX == null) return false;
       const m = margin || 0;
@@ -2270,8 +2399,12 @@
       else if (e && e.pointerType === 'mouse' && e.target === c && this.cam && (this.terminalAtPoint(x, y) || this.trailAtPoint(x, y) || this.boatAtPoint(x, y))) cur = 'pointer'; // (v1.17, v1.18)
       if (c.style.cursor !== cur) c.style.cursor = cur;
       // (v1.18) El sendero bajo el mouse muestra a dónde lleva.
-      const hover = e && e.pointerType === 'mouse' && e.target === c && !this.pan && !this.drag ? this.trailAtPoint(x, y) : null;
+      const mouse = e && e.pointerType === 'mouse' && e.target === c && !this.pan && !this.drag;
+      const hover = mouse ? this.trailAtPoint(x, y) : null;
       if (hover !== (this.trailHover || null)) { this.trailHover = hover; if (this.engine) this.engine.requestRender(); }
+      // (v1.20.1) Y la terminal bajo el mouse se enciende un poco y dice a dónde lleva.
+      const th = mouse && this.cam ? this.terminalAtPoint(x, y) : null, area = th ? th.area : null;
+      if (area !== (this.termHover || null)) { this.termHover = area; if (this.engine) this.engine.requestRender(); }
     },
     onPointerMove(e, { toCanvasXY }) {
       if (this.pan || this.drag) this.touch(); // pasar el mouse por encima no cuenta
@@ -2290,7 +2423,6 @@
       }
       const td = this.toyDrag;
       if (td) { // (v1.14) el juguete sigue al puntero (sólo visual hasta soltarlo)
-        if (td.fixed) return; // (v1.20) la canasta fija de la Pradera no se mueve
         if (!td.moved && Math.hypot(x - td.start.x, y - td.start.y) > DRAG_THRESHOLD) {
           td.moved = true;
           this.brain.toyGrabbed(td.toy.kind, [...this.views.values()], performance.now()); // lo que lo usaba se corta
@@ -2438,7 +2570,9 @@
       if (!this.bg || !this.views) return; // (v1.19) un lugar puede quedar un instante sin nadie (la última se va)
       const dt = Math.min(0.1, (now - (this.lastRender || now)) / 1000);
       this.lastRender = now;
-      const views = [...this.views.values()].filter((v) => v.anim);
+      const views = [...this.views.values()].filter((v) => v.anim && v.sheet); // (v1.20.1) una de fuera de cámara, con su sprite
+      this.simulateOffscreen(now); // (v1.20.1) los otros lugares ocupados siguen vivos, sin dibujarse
+      if (window.PetBehavior.warmGrids) window.PetBehavior.warmGrids(this.nav, 3); // (v1.20.1) las rutas de este lugar, de a poco
       this.updateLift(dt);
       this.updateBeds(now);
       this.updateToysBack(now); // (v1.14)
@@ -2481,7 +2615,7 @@
       ctx.drawImage(this.bg, this.camX, this.camY, width / VIEW_SCALE, height / VIEW_SCALE, 0, 0, width, height);
       const home = this.isMainFarm(); // (v1.20) la DigiFarm: sus cascadas, bandera y ventanas
       if (home) A.draw(ctx, now, view); // (v1.17) bandera y cascadas: sólo existen en la granja
-      else this.drawFlag(ctx, now, view); // (v1.20) la de la Granja Pradera (map.flag)
+      else { this.drawFlag(ctx, now, view); A.drawRipples(ctx, now, view, this.map.waterRipples, this.map.waterColors); } // (v1.20) la bandera de la Pradera; (v1.20.1) las ondas de su agua
       if (home || view.anchors) A.drawButterflies(ctx, now, view, light); // (v1.18) en el bosque, sobre su pasto
       const tinted = A.tint(ctx, width, height, light);
       if (home) A.drawWindows(ctx, view, light);
@@ -2557,7 +2691,7 @@
       // (v1.17) Terminales (por su base, como un objeto más) y, mientras una aparece, su anomalía previa.
       const W = window.WorldTerminals;
       if (W) {
-        for (const tm of this.terms || []) { const it = W.item(tm, now, view); if (it) items.push({ y: it.y, prop: it }); }
+        for (const tm of this.terms || []) { const it = W.item(tm, now, view, this.termGlow(tm, now)); if (it) items.push({ y: it.y, prop: it }); }
         const sh = this.termShow, def = sh && (this.terms || []).find((tm) => tm.area === sh.area);
         if (def && now < sh.fxAt + 300) {
           const it = W.anomalyItem(Object.assign({ bornAt: sh.start }, def), now, view, Math.min(1, (now - sh.start) / (sh.fxAt - sh.start)));
@@ -2590,6 +2724,7 @@
       if (window.FarmToys && window.FarmToys.drawLights) window.FarmToys.drawLights(ctx, this.toys, now, view, { night: light ? light.night : 0 }); // (v1.18) burbujas, chispas y la linterna
       this.events.draw(ctx, now, view, light); // (v1.8) mariposa curiosa (vuela por encima) y luciérnagas
       this.drawTrails(ctx, now); // (v1.18)
+      this.drawTermLabel(ctx); // (v1.20.1) a dónde lleva la terminal bajo el mouse
       if (window.farmDebug) this.drawNavDebug(ctx);
       // Encima de todo: íconos de cabeza y el aviso (que reemplaza un rato al ícono de su mascota).
       const notice = this.notice && now < this.notice.until ? this.notice : null;
@@ -2660,9 +2795,56 @@
       this.drawWarp(g, gh.sheet, d, k, true, now, view, { x: gh.x, y: gh.y });
     },
     // (v1.17) ¿Hay una terminal en cuadro? Late a 6 fps: pide los frames de efectos (no los de movimiento).
-    // (v1.18) Las flechas de un sendero también.
+    // (v1.18) Las flechas de un sendero también. (v1.20.1) Sólo encendidas (el mouse, una mascota que viaja, su panel) o
+    // con la anomalía del otro lado: dormidas laten a 3 fps y alcanzan los ~8 fps del motor en reposo.
     termsSeen(now) {
-      return (this.terms || []).some((tm) => this.inView(tm.x, tm.y - 20, 24)) || (this.isHome() ? [] : this.map.trails || []).some((tr) => this.inView(tr.x, tr.y, 30));
+      return (this.terms || []).some((tm) => this.inView(tm.x, tm.y - 20, 24) && (this.termGlow(tm, now) > 0.02 || tm.appear))
+        || (this.isHome() ? [] : this.map.trails || []).some((tr) => this.inView(tr.x, tr.y, 30) && (this.trailLit(tr) || this.anomalyBeyond(tr)));
+    },
+    // (v1.20.1) Cuánto está encendida una terminal (0 … 1): lo que pide ahora (target) y, para que no salte, un acercamiento
+    // suave a eso. Encendida por el mouse (hover), su panel abierto, una mascota que mira la terminal, una que camina a
+    // viajar por ella (más cuanto más cerca) y del todo al tocarla (la activación de siempre).
+    termGlow(tm, now) {
+      let target = 0;
+      if (this.termHover === tm.area) target = 0.55;
+      if (this.termPanel && this.termArea === tm.area) target = Math.max(target, 0.6);
+      for (const v of (this.views || new Map()).values()) {
+        const vis = v.behavior && v.behavior.visit, poi = vis && vis.poi;
+        if (!poi) continue;
+        if (poi.gate && poi.gate.kind === 'terminal' && poi.gate.area === tm.area) {
+          if (vis.phase === 'stay') { target = 1; break; }
+          const d = Math.hypot(v.agent.x - tm.x, v.agent.y - tm.y);
+          target = Math.max(target, 0.2 + 0.75 * Math.max(0, Math.min(1, 1 - (d - 16) / 110)));
+        } else if (poi.activity === 'terminal' && poi.area === tm.area && vis.phase === 'stay') target = Math.max(target, 0.35);
+      }
+      const g = (this.termGlows = this.termGlows || {}), cur = g[tm.area] || { v: 0, at: now };
+      const k = Math.min(1, Math.max(0, now - cur.at) / 1000 * 3); // ~1/3 s para acomodarse
+      cur.v += (target - cur.v) * k; cur.at = now;
+      if (Math.abs(cur.v - target) < 0.01) cur.v = target;
+      g[tm.area] = cur;
+      return cur.v;
+    },
+    // La terminal bajo el mouse: su destino en una etiqueta chica sobre ella (como la de los senderos; sin teñir).
+    drawTermLabel(ctx) {
+      const tm = this.termHover && (this.terms || []).find((x) => x.area === this.termHover && !x.appear);
+      if (!tm || !this.inView(tm.x, tm.y - 20, 24)) return;
+      // Afuera, la de vuelta lleva a la casa de cada una ("Volver a casa"); en una granja, el nombre del destino.
+      const label = t(!this.isHome() && tm.area === 'home' ? 'farm.travel.home' : AREA_NAME[tm.area] || 'farm.travel.area.special'), f = this.toScreen(tm.x, tm.y - 34);
+      ctx.save();
+      ctx.font = NOTICE_FONT;
+      const w = Math.ceil(ctx.measureText(label).width) + 10, x = Math.round(Math.min(Math.max(f.x - w / 2, 2), ctx.canvas.width - w - 2)), y = Math.round(f.y - 18);
+      ctx.fillStyle = '#101b2be6'; ctx.fillRect(x, y, w, 16);
+      ctx.fillStyle = '#7ff6ff'; ctx.textBaseline = 'middle'; ctx.fillText(label, x + 5, y + 8);
+      ctx.restore();
+    },
+    // (v1.20.1) Un sendero encendido: el mouse encima, o una mascota que camina a irse por él.
+    trailLit(tr) {
+      if (this.trailHover === tr) return true;
+      for (const v of (this.views || new Map()).values()) {
+        const poi = v.behavior && v.behavior.visit && v.behavior.visit.poi;
+        if (poi && poi.gate && poi.gate.kind === 'trail' && poi.gate.to === tr.to) return true;
+      }
+      return false;
     }
   };
 

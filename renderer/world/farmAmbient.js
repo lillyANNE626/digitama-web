@@ -50,6 +50,23 @@
     [336, 112, 7300, 0], [408, 98, 9100, 2600], [464, 112, 8300, 5200], [384, 140, 10700, 1300],
     [504, 126, 9700, 6900], [310, 154, 11300, 4100], [390, 56, 12100, 8200]
   ];
+  // (v1.20.1) La misma onda en el agua de otros lugares (map.waterRipples, con map.waterColors: el tono medio y el claro
+  // de su agua). Una variante chica (4×2) para charcos donde no entra la de 9×4 (ancla con un 5.º valor: 1).
+  const RIPPLE_SMALL = { stepMs: 375, shapes: [
+    [[1, 0, M], [2, 0, M]],
+    [[0, 0, L], [1, 0, L], [2, 0, M], [3, 1, M]],
+    [[0, 0, M], [3, 0, M], [1, 1, L]],
+    [[3, 0, M]]
+  ] };
+  const recolored = new Map(); // "medio|claro" → { big, small }: las formas con los colores de ese lugar
+  function shapesFor(colors) {
+    const key = colors.join('|');
+    if (!recolored.has(key)) {
+      const map = (shapes) => shapes.map((sh) => sh.map(([dx, dy, c]) => [dx, dy, c === M ? colors[0] : colors[1]]));
+      recolored.set(key, { big: map(RIPPLE.shapes), small: map(RIPPLE_SMALL.shapes) });
+    }
+    return recolored.get(key);
+  }
 
   // ---- Luz del día (v1.6, ver world/worldClock.js) ----
 
@@ -305,5 +322,22 @@
     }
   }
 
-  window.FarmAmbient = { FALLS, prepare, draw, tint, drawWindows, drawFireflies, drawButterflies, WINDOWS, FIREFLY, FIREFLY_ANCHORS };
+  // (v1.20.1) Ondas del agua de un lugar que no es la DigiFarm: list = map.waterRipples ([x, y, período ms, desfase ms,
+  // chica?]), colors = map.waterColors. Como las del lago: sólo las que se ven, del `now` del render (sin pedir frames:
+  // cada paso dura 375 ms, parejo a los ~8 fps del motor en reposo) y antes del tinte (de noche se oscurecen igual).
+  function drawRipples(ctx, now, view, list, colors) {
+    if (!list || !list.length || !colors) return;
+    const { camX, camY, scale } = view, vw = view.width / scale, vh = view.height / scale, S = shapesFor(colors);
+    for (const [x, y, period, offset, small] of list) {
+      if (!(x < camX + vw && x + 9 > camX && y < camY + vh && y + 4 > camY)) continue;
+      const shapes = small ? S.small : S.big, s = Math.floor(((now + offset) % period) / RIPPLE.stepMs);
+      if (s >= shapes.length) continue;
+      for (const [dx, dy, color] of shapes[s]) {
+        ctx.fillStyle = color;
+        ctx.fillRect((x + dx - camX) * scale, (y + dy - camY) * scale, scale, scale);
+      }
+    }
+  }
+
+  window.FarmAmbient = { FALLS, RIPPLES, prepare, draw, drawRipples, tint, drawWindows, drawFireflies, drawButterflies, WINDOWS, FIREFLY, FIREFLY_ANCHORS };
 })();
