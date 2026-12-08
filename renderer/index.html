@@ -47,6 +47,10 @@
       </span>
     </label>
   </div>
+  <!-- Ventana flotante (v1.20.2): sólo en el navegador y si lo permite (ui/floatWindow.js); en escritorio ya lo es -->
+  <div class="world-set float-set web-only" hidden>
+    <button id="btn-float" type="button" data-i18n="float.open">Ventana flotante</button>
+  </div>
   <!-- Opacidad de la ventana flotante: sólo en la app de escritorio -->
   <label class="desktop-only opacity-row"><span data-i18n="set.opacity">Opacidad</span>
     <input id="opacityRange" type="range" min="0.6" max="1" step="0.05" value="0.95">
@@ -110,6 +114,7 @@
 <script src="./config.js"></script>
 <script src="./i18n.js"></script>
 <script src="./platform.js"></script>
+<script src="./ui/floatWindow.js"></script><!-- v1.20.2: ventana flotante en el navegador (antes que las escuchas) -->
 <script src="./rules.js"></script>
 <script src="./state.js"></script>
 <script src="./core/petCore.js"></script>

@@ -232,6 +232,16 @@ html.web #frame{position:absolute;left:-20px;top:-20px;}
 html.web #titlebar{display:none;}
 html.web #game-canvas{touch-action:none;image-rendering:pixelated;}
 html.web .desktop-only{display:none !important;}
+/* (v1.20.2) Ventana flotante (ui/floatWindow.js): adentro, el juego centrado y escalado a la ventanita, sin pie; en la
+   pestaña, un aviso con el botón para volver. */
+html.web .float-set:not([hidden]){display:block;}
+html.web .float-set button{width:100%;}
+html.pip{overflow:hidden;}
+html.pip body{transform:translate(-50%,-50%) scale(var(--stage-scale,1));}
+html.pip body::before,html.pip #web-footer{display:none;}
+#float-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  color:#e8fbfb;font:14px system-ui,Segoe UI,Arial,sans-serif;text-align:center;}
+#float-placeholder button{font:inherit;padding:6px 14px;border-radius:8px;border:1px solid #8bd4d680;background:#16243d;color:#e8fbfb;cursor:pointer;}
 /* Pie (web): 8 px debajo del marco y a tamaño de pantalla (deshace la escala del juego). */
 .web-only{display:none;}
 html.web #web-footer{display:flex;position:absolute;left:180px;top:calc(380px + 8px / var(--stage-scale,1));z-index:2001;

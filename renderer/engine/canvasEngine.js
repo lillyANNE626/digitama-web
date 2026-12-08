@@ -8,6 +8,10 @@
   const IDLE_DELAY = Math.round(1000 / IDLE_FPS);
   const INTERACTION_WINDOW_MS = 300;
   const INTERACTION_DELAY = 16;
+  // (v1.20.2) Con la ventana flotante abierta (ui/floatWindow.js), la pestaña oculta no detiene el dibujo, y los cuadros
+  // se programan con el reloj de la ventanita (el de una pestaña de fondo va a 1 por segundo).
+  const hidden = () => (window.FloatWindow ? window.FloatWindow.hidden() : document.hidden);
+  const clock = () => (window.FloatWindow && window.FloatWindow.timer()) || window;
 
   function loadImage(url) {
     loadImage._cache = loadImage._cache || new Map();
@@ -29,7 +33,7 @@
     let context = {};
     let running = false;
     let paused = false;
-    let timerId = null;
+    let timerId = null, timerHost = window;
     let lastInteraction = 0;
 
     // Coordenadas del canvas en px de CSS. En el navegador la ventana puede estar escalada
@@ -63,18 +67,22 @@
 
     function frame() {
       timerId = null;
-      if (!running || document.hidden) return;
+      if (!running || hidden()) return;
       const { width, height } = resize();
       ctx.clearRect(0, 0, width, height);
       if (!paused && current && current.render) {
         current.render(ctx, { width, height, now: performance.now() });
       }
-      timerId = setTimeout(frame, nextDelay());
+      timerHost = clock();
+      timerId = timerHost.setTimeout(frame, nextDelay());
     }
 
     function requestRender() {
-      if (!running || document.hidden || timerId != null) return;
-      timerId = setTimeout(frame, 0);
+      if (!running || hidden()) return;
+      // Un cuadro pendiente en otro reloj (se abrió o cerró la ventana flotante): se reprograma en el de ahora.
+      if (timerId != null) { if (timerHost === clock()) return; timerHost.clearTimeout(timerId); }
+      timerHost = clock();
+      timerId = timerHost.setTimeout(frame, 0);
     }
 
     function markInteraction() {
@@ -90,7 +98,7 @@
 
     function stop() {
       running = false;
-      if (timerId != null) { clearTimeout(timerId); timerId = null; }
+      if (timerId != null) { timerHost.clearTimeout(timerId); timerId = null; }
     }
 
     function setContext(extra) {
@@ -137,7 +145,7 @@
       if (e.target.closest && e.target.closest('input, select, textarea')) return; // no robar teclas a formularios
       current && current.onKeyDown && current.onKeyDown(e);
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) requestRender(); });
+    document.addEventListener('visibilitychange', () => { if (!hidden()) requestRender(); });
 
     const api = { registerScreen, setScreen, setContext, start, stop, requestRender, setPaused, notify, onNotify, isPaused: () => paused, canvas, ctx };
     return api;

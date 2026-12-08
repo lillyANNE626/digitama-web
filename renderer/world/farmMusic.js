@@ -40,7 +40,8 @@
       audios[name] = a;
     }
 
-    const silent = () => stopped || paused || document.hidden || opts.volume() <= 0;
+    const hidden = () => (window.FloatWindow ? window.FloatWindow.hidden() : document.hidden); // (v1.20.2) ventana flotante
+    const silent = () => stopped || paused || hidden() || opts.volume() <= 0;
 
     function apply() {
       const master = clamp01(opts.volume());
@@ -84,7 +85,7 @@
       schedule();
     }
 
-    document.addEventListener('visibilitychange', () => { apply(); if (!document.hidden) schedule(); });
+    document.addEventListener('visibilitychange', () => { apply(); if (!hidden()) schedule(); });
     // Si el sistema bloqueó la reproducción automática, el primer click la habilita.
     window.addEventListener('pointerdown', () => apply(), { once: true, capture: true });
 

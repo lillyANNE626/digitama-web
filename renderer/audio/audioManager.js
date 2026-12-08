@@ -101,7 +101,8 @@
     const url = (rel) => new URL(rel, opts.base).href;
     let paused = false, lastAuto = -Infinity;
     const stats = { sfx: {}, auto: {}, skipped: 0, skipReasons: {} };
-    const quiet = () => paused || document.hidden;
+    const hidden = () => (window.FloatWindow ? window.FloatWindow.hidden() : document.hidden); // (v1.20.2) ventana flotante
+    const quiet = () => paused || hidden();
 
     // ---- BGM ----
     const music = window.FarmMusic.createMusic({ light: opts.light, volume: () => gain('bgm'), base: opts.base });
@@ -222,7 +223,7 @@
     }
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) for (const a of Object.values(sfx)) if (!a.paused) a.pause();
+      if (hidden()) for (const a of Object.values(sfx)) if (!a.paused) a.pause();
       updateAmbient();
     });
 
