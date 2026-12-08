@@ -12,10 +12,10 @@
   // Hoja: 6 frames de 32×48 en una fila (assets/sprites/world/digital_terminal.png). La base (el disco) está en
   // las filas 30–38; el anclaje es el centro del disco sobre el suelo. BOX: lo opaco (x0, y0, x1, y1) del frame.
   const SHEET = { src: 'sprites/world/digital_terminal.png', w: 32, h: 48, frames: 6, fps: 6, anchor: [16, 36], box: [8, 9, 25, 39] };
-  // (v1.20.1) Dormida: la misma hoja con su luz cian apagada hacia un verde azulado (DORMANT.k de la luz original; el
-  // poste y la forma no cambian), late despacio (fps) y deja ver un poco de su luz (pulse). Se enciende (glow 0 … 1, lo
-  // decide la granja) al pasarle el mouse, cuando una mascota va a viajar por ella y al usarla. Sin partículas nuevas.
-  const DORMANT = { k: 0.5, tint: [34, 92, 96], fps: 3, pulse: [0.08, 0.2], pulseMs: 4200 };
+  // (v1.20.2) En reposo se ve como siempre (la hoja tal cual, a su ritmo fijo); encendida (glow 0 … 1, lo decide la
+  // granja: el mouse, una mascota que va a viajar por ella, al usarla) suma su misma luz encima (LIT.add, aditivo).
+  // La v1.20.1 la apagaba y le cambiaba el ritmo con el brillo: se veía oscura y los cuadros saltaban al encenderse.
+  const LIT = { add: 0.45 };
   // La primera vez: anomalía (sola) y después la materialización (world/farmDiscovery.js, tipo 'materialize').
   const SHOW = { anomalyMs: 2200, fxMs: 2800, reveal: 0.66, fadeMs: 160 };
   // Al tocarla: margen extra (px del mapa) alrededor de lo opaco; con el dedo, un poco más.
@@ -23,30 +23,11 @@
   // Lugares de las mascotas para mirarla: a los costados, un poco adelante.
   const SPOTS = [[-20, 6], [20, 6]];
 
-  let img = null, dim = null, loading = null;
-  // La hoja dormida, una sola vez (sin acceso a los píxeles: null, y se dibuja la de siempre más tenue).
-  function dormantSheet(i) {
-    try {
-      const c = document.createElement('canvas');
-      c.width = i.width; c.height = i.height;
-      const g = c.getContext('2d');
-      g.drawImage(i, 0, 0);
-      const d = g.getImageData(0, 0, c.width, c.height), px = d.data, k = DORMANT.k, [tr, tg, tb] = DORMANT.tint;
-      for (let j = 0; j < px.length; j += 4) {
-        const r = px[j], gg = px[j + 1], b = px[j + 2];
-        if (!px[j + 3] || Math.max(r, gg, b) <= 110 || !(gg > r + 25 || (r > 170 && gg > 200))) continue; // sólo la luz
-        px[j] = r * k + tr * (1 - k); px[j + 1] = gg * k + tg * (1 - k); px[j + 2] = b * k + tb * (1 - k);
-        if (px[j + 3] < 255) px[j + 3] *= 0.85;
-      }
-      g.putImageData(d, 0, 0);
-      return c;
-    } catch (e) { return null; }
-  }
+  let img = null, loading = null;
   function load(loadImage, base) {
     if (img || loading || !loadImage) return loading;
     loading = loadImage(new URL(`../assets/${SHEET.src}`, base).href).then((i) => {
       img = i;
-      dim = dormantSheet(i);
       if (window.FarmDiscovery && window.FarmDiscovery.registerSprite) {
         window.FarmDiscovery.registerSprite('terminal', { img: i, w: SHEET.w, h: SHEET.h, sx: 0, sy: 0, anchor: SHEET.anchor });
       }
@@ -58,8 +39,8 @@
   const hash = (n) => { const s = Math.sin(n * 91.3 + 17.1) * 43758.5453; return s - Math.floor(s); };
 
   // Terminal como elemento ordenado con las mascotas ({ y, draw }). t: { area, x, y, appear?: { reveal, until } }.
-  // Cada una con su desfase, así dos en pantalla no laten iguales. (v1.20.1) glow: cuánto está encendida (0: dormida;
-  // 1: la hoja de siempre). La que se materializa, encendida.
+  // Cada una con su desfase, así dos en pantalla no laten iguales. glow: cuánto está encendida (0: en reposo, la hoja
+  // de siempre; 1: con su luz doblada).
   function item(t, now, view, glow) {
     if (!img) return null;
     const s = view.scale, sx = (t.x - view.camX) * s, sy = (t.y - view.camY) * s;
@@ -69,19 +50,18 @@
       if (now < t.appear.reveal) return null;
       alpha = Math.min(1, (now - t.appear.reveal) / SHOW.fadeMs);
     }
-    const lit = t.appear ? 1 : Math.max(0, Math.min(1, glow || 0));
-    const pulse = DORMANT.pulse[0] + (DORMANT.pulse[1] - DORMANT.pulse[0]) * (0.5 + 0.5 * Math.sin((now / DORMANT.pulseMs + hash(t.x + t.y)) * Math.PI * 2));
-    const on = Math.max(lit, pulse), fps = DORMANT.fps + (SHEET.fps - DORMANT.fps) * lit;
-    const frame = Math.floor(now / (1000 / fps) + hash(t.x + t.y) * SHEET.frames) % SHEET.frames;
+    const lit = t.appear ? 0 : Math.max(0, Math.min(1, glow || 0));
+    const frame = Math.floor(now / (1000 / SHEET.fps) + hash(t.x + t.y) * SHEET.frames) % SHEET.frames;
     const dx = Math.round((t.x - SHEET.anchor[0] - view.camX) * s), dy = Math.round((t.y - SHEET.anchor[1] - view.camY) * s);
     return { y: t.y, terminal: t, glow: lit, draw: (ctx) => {
       ctx.save();
-      if (dim && on < 1) { // la dormida debajo, la luz encima con lo que tenga encendido
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(dim, frame * SHEET.w, 0, SHEET.w, SHEET.h, dx, dy, SHEET.w * s, SHEET.h * s);
-      }
-      ctx.globalAlpha = alpha * (dim ? on : 0.55 + 0.45 * on);
+      ctx.globalAlpha = alpha;
       ctx.drawImage(img, frame * SHEET.w, 0, SHEET.w, SHEET.h, dx, dy, SHEET.w * s, SHEET.h * s);
+      if (lit > 0.01) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * lit * LIT.add;
+        ctx.drawImage(img, frame * SHEET.w, 0, SHEET.w, SHEET.h, dx, dy, SHEET.w * s, SHEET.h * s);
+      }
       ctx.restore();
     } };
   }
@@ -121,7 +101,7 @@
   }
 
   window.WorldTerminals = {
-    SHEET, SHOW, DORMANT, load, item, anomalyItem, at, pois,
+    SHEET, SHOW, LIT, load, item, anomalyItem, at, pois,
     get loaded() { return !!img; }
   };
 })();

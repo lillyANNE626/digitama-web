@@ -275,7 +275,7 @@
     // de las que cambiaron de especie (evolución, panel admin, nueva partida).
     async syncViews() {
       // (v1.17) El lugar que se mira quedó vacío (la última se fue, murió allá, se quitó): a donde está la elegida.
-      if (this.locId && this.locId !== this.wantedLocation()) { if (!this.camWait) await this.relocate(); return; }
+      if (this.locId && this.locId !== this.wantedLocation()) { if (!this.camWait) await this.relocate({ idle: true }); return; }
       // (v1.19) La elegida cambió (el panel admin, el detalle) y está en otro lugar: la cámara de seguimiento va.
       if (this.locId && this.seenActive !== this.farm.activePetId) {
         this.seenActive = this.farm.activePetId;
@@ -819,9 +819,9 @@
         this.camWait = null;
         if (!this.active || this.transition) return;
         if (this.locId === this.wantedLocation()) { if (after) after(); return; }
-        this.runTransition(after);
+        this.runTransition(after, { idle: true }); // la cámara automática sigue siéndolo (relocate: sólo si sigue encendida)
       };
-      if (!seen || !this.engine || this.token == null) { this.runTransition(after); return; }
+      if (!seen || !this.engine || this.token == null) { this.runTransition(after, { idle: true }); return; }
       const w = this.camWait = setTimeout(() => { if (this.camWait === w) go(); }, ms);
     },
     // (v1.19) Lo que hizo world/excursions.js fuera de cámara (game.js → run): avisos y, si llegó al lugar que se mira,
@@ -2795,10 +2795,10 @@
       this.drawWarp(g, gh.sheet, d, k, true, now, view, { x: gh.x, y: gh.y });
     },
     // (v1.17) ¿Hay una terminal en cuadro? Late a 6 fps: pide los frames de efectos (no los de movimiento).
-    // (v1.18) Las flechas de un sendero también. (v1.20.1) Sólo encendidas (el mouse, una mascota que viaja, su panel) o
-    // con la anomalía del otro lado: dormidas laten a 3 fps y alcanzan los ~8 fps del motor en reposo.
+    // (v1.18) Las flechas de un sendero también, sólo encendidas (el mouse, una que se va por ahí) o con la anomalía del
+    // otro lado. (v1.20.2) Las terminales, siempre: a los ~8 fps del motor en reposo sus 6 fps se ven a los saltos.
     termsSeen(now) {
-      return (this.terms || []).some((tm) => this.inView(tm.x, tm.y - 20, 24) && (this.termGlow(tm, now) > 0.02 || tm.appear))
+      return (this.terms || []).some((tm) => this.inView(tm.x, tm.y - 20, 24))
         || (this.isHome() ? [] : this.map.trails || []).some((tr) => this.inView(tr.x, tr.y, 30) && (this.trailLit(tr) || this.anomalyBeyond(tr)));
     },
     // (v1.20.1) Cuánto está encendida una terminal (0 … 1): lo que pide ahora (target) y, para que no salte, un acercamiento
