@@ -204,6 +204,9 @@
     // el lugar de las luciérnagas y cuánto más (o menos, de día) tira; las juguetonas saltan hacia ellas (hops).
     attraction: {
       monumentTouchMs: 1100, monumentContactMs: 300,
+      // (v1.20.3) Soltada por el jugador a menos de reach del monumento (px del mapa, desde la piedra): si nadie lo
+      // despertó en freshMs, va a tocarlo (freshUse); si sí, con chance use. En su pausa sólo lo mira (un "¿?").
+      monumentDrop: { reach: 80, freshMs: 60000, freshUse: 1, use: 0.5, reactDelayMs: [250, 700] },
       fireflies: { minNight: 0.4, nightBoost: 2.5, dayFactor: 0.5, hops: { jugueton: 2, curioso: 0, sociable: 1, tranquilo: 0 } },
       // Bote: a bordo, cuándo se expresa (ms desde que zarpa: la primera alegría, mirar el agua, la segunda) y, si no
       // estaba libre, cuánto mira el río antes de seguir (watchMs). afterMs: un respiro en la playa al bajar.
@@ -224,7 +227,9 @@
       restless: { afterMs: 40000, fullMs: 150000, max: 1.8 },
       explore: { afterMs: 150000, boost: 1.8 }, // en la misma zona hace rato: los lugares de otra zona tiran más
       // Recién llegada a un lugar: su atracción tienta más (el bote de la ribera sobre todo), si no la hizo hace poco.
-      arrival: { ms: 120000, recentMs: 20 * 60000, boost: { boat: 4, picnic: 2.5, monument: 1.5 } },
+      arrival: { ms: 120000, recentMs: 20 * 60000, boost: { boat: 4, picnic: 2.5, monument: 2.5 } }, // (v1.20.3) monumento 1,5 → 2,5
+      // (v1.20.3) Una atracción que nadie despierta hace afterMs (o nunca, en esta sesión) tienta boost× más a todas.
+      lonely: { monument: { afterMs: 120000, boost: 2.5 } },
       picnicFree: 1.6,              // la manta del picnic libre: ir (sola o de a dos) tienta más
       picnicJoin: 2.2,              // otra ya está en el picnic y queda un lugar: sumarse tienta (sea cual sea el rasgo)
       rejectPairMs: 360000,         // a la que le dijo que no hace poco no la vuelve a invitar
@@ -887,6 +892,7 @@
       if (p.zone && v.agent.zone && p.zone !== v.agent.zone && now - (st.zoneAt ?? now) >= L.explore.afterMs) k *= L.explore.boost;
       const att = attractionOf(p);
       if (att && L.arrival.boost[att] && now - (st.bornAt ?? now) < L.arrival.ms && !(now - (m.did[att] ?? -Infinity) < L.arrival.recentMs)) k *= L.arrival.boost[att];
+      if (att && L.lonely[att] && !(now - (lastWake[att] ?? -Infinity) < L.lonely[att].afterMs)) k *= L.lonely[att].boost; // (v1.20.3)
       if (p.activity === 'picnic' && spotsOf(p).every((s) => !spotTaken(s, p, v, allViews))) k *= L.picnicFree;
       return k;
     }
@@ -1502,7 +1508,7 @@
         const hit = t + C.monumentContactMs;
         let on = false;
         if (onAttraction) { try { on = !!onAttraction(poi.attraction, v, hit); } catch (e) { console.warn('[petBehavior] onAttraction', e); } }
-        if (on) { cue(sc, 'monumentChord', hit, poi.x, poi.y); stats.attractions.monument++; }
+        if (on) { cue(sc, 'monumentChord', hit, poi.x, poi.y); stats.attractions.monument++; lastWake[poi.attraction] = hit; }
         else { sc.kind = 'monumentWatch'; stats.attractions.monumentWatch++; }
       });
       fin(A + C.monumentTouchMs + C.monumentContactMs + 2600 + 300);
@@ -2494,6 +2500,31 @@
     // Si quiere usarlo pero no hay camino ni lugar libre, reacciona. Cooldown por mascota (también para las que
     // ignora) y tope de respuestas visibles (use + react) por evento. Devuelve cuántas hubo de cada una.
     const lastDropAt = {}; // por tipo de juguete
+
+    // (v1.20.3) Cuándo se despertó por última vez cada atracción que se toca (el monumento), en este lugar.
+    const lastWake = {};
+    // (v1.20.3) El jugador la soltó junto al monumento (CONFIG.attraction.monumentDrop): va a tocarlo, con el sistema de
+    // visitas de siempre (camino, punto libre, cancelación). Si nadie lo despertó hace rato, siempre; si no, a veces. En
+    // su pausa, lo mira y sigue. Devuelve 'use', 'watch' o null (no había monumento cerca o no pudo).
+    function petLanded(v, views, now) {
+      const M = CONFIG.attraction.monumentDrop;
+      if (!available(v) || state(v, now).encounter) return null;
+      const poi = allPois().find((p) => p.activity === 'monument' && Math.hypot(p.x - v.agent.x, p.y - v.agent.y) <= M.reach);
+      if (!poi) return null;
+      if (!attractionReady(poi.attraction)) {
+        faceToward(v, poi.x);
+        react(v, 'question', now, span(M.reactDelayMs));
+        return 'watch';
+      }
+      const fresh = !(now - (lastWake[poi.attraction] ?? -Infinity) < M.freshMs);
+      if (rnd() >= (fresh ? M.freshUse : M.use)) return null;
+      const plan = planVisit(v, views, now, poi.id, CONFIG.drop.useReach);
+      if (!plan) return null;
+      settle(v, now);
+      startVisit(v, plan, now);
+      stats.attractions.monumentDrops = (stats.attractions.monumentDrops || 0) + 1;
+      return 'use';
+    }
     const DROP_POI = { ball: 'pelota', plush: 'peluche', pinwheel: 'molinillo', dummy: 'muneco', basket: 'canasta',
       rubberDuck: 'patito', bubbleMachine: 'burbujas', xylophone: 'xilofono', mushroomCushion: 'almohadon' }; // (v1.18)
     function toyDropped(t, views, now) {
@@ -2654,7 +2685,7 @@
       return sc;
     }
 
-    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, setTerminals, slotInUse, physicallyOn, wonder, toyDropped, encounters, stats, memory, canMeet,
+    return { update, interrupt, forget, reset, reactionOf, forceSocial, forceVisit, planVisit, startVisit, route, setMats, setTerminals, slotInUse, physicallyOn, wonder, toyDropped, petLanded, encounters, stats, memory, canMeet,
       setGates, forceGate, gatePois: () => gatePois, // (v1.19)
       temper, chooseKind, acceptChance, forceFollow, forceCompany, contagion, calm, // (v1.13)
       setToys, toyGrabbed, toyInUse, allPois, ballTarget, toyPois: TOY_POIS, // (v1.14)

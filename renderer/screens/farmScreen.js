@@ -2485,9 +2485,12 @@
         const p = this.nav.snap(v.agent.x, v.agent.y);
         Object.assign(v.agent, { x: p.x, y: p.y, zone: p.zone, path: [] });
         this.saveAgent(v.pet, v.agent);
-        this.landOn(v, performance.now()); // (v1.11) aterrizaje: cama, pasto o rebote (un solo evento)
+        const now = performance.now();
+        const land = this.landOn(v, now); // (v1.11) aterrizaje: cama, pasto o rebote (un solo evento)
         this.GS.saveFarm(this.farm);
-        v.nextWalkAt = performance.now() + rand(...PAUSE_MS);
+        v.nextWalkAt = now + rand(...PAUSE_MS);
+        // (v1.20.3) Soltada junto al monumento del bosque: va a tocarlo (petBehavior.petLanded).
+        if (land !== 'bed' && this.brain && this.brain.petLanded) this.brain.petLanded(v, [...this.views.values()], now);
       } else {
         // Click: la elige y abre su detalle.
         this.GS.setActivePet(v.pet.id, this.farm);
