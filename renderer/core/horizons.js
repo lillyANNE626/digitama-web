@@ -44,8 +44,13 @@
   const AREAS = {
     data_forest: { milestone: 'champion', playable: true, sections: ['clearing', 'riverside'] },
     frontier_farm: { milestone: 'ultimate', playable: true, residential: true }, // (v1.20) la Granja Pradera
-    special: { milestone: 'mega', playable: false }
+    special: { milestone: 'mega', playable: false },
+    // (v1.22) El Nexo Digital: más adentro del Bosque de Datos (via). No es otro hito ni se guarda aparte: está abierto
+    // siempre que el bosque lo esté (Champion alguna vez), así que tampoco se vuelve a cerrar.
+    digital_nexus: { via: 'data_forest', playable: true }
   };
+  // De qué destino desbloqueado depende un lugar (casi siempre, él mismo).
+  const viaOf = (area) => (AREAS[area] && AREAS[area].via) || area;
   const AREA_IDS = MILESTONES.map((m) => m.area);
   // (v1.20) Las granjas donde se puede vivir, y cuántas residentes admite cada una.
   const FARMS = ['home', 'frontier_farm'];
@@ -53,7 +58,7 @@
   const homeOf = (pet) => (pet && pet.homeFarm === 'frontier_farm' ? 'frontier_farm' : 'home');
   const isFarm = (area) => FARMS.includes(area);
   // Si se puede estar en un lugar con lo desbloqueado: la DigiFarm siempre; el resto, si se juega y está abierto.
-  const reach = (area, unlockedList) => area === 'home' || (!!AREAS[area] && AREAS[area].playable && unlockedList.includes(area));
+  const reach = (area, unlockedList) => area === 'home' || (!!AREAS[area] && AREAS[area].playable && unlockedList.includes(viaOf(area)));
 
   const rank = (stage) => STAGES.indexOf(stage);
   // La etapa de una mascota: la de su especie en el árbol (la que manda), o la guardada si la especie no está.
@@ -142,7 +147,7 @@
     return fresh;
   }
 
-  const unlocked = (farm, area) => !!(farm && farm.horizons && farm.horizons.unlocked.includes(area));
+  const unlocked = (farm, area) => !!(farm && farm.horizons && farm.horizons.unlocked.includes(viaOf(area)));
   // (v1.20) Si se puede ir a un lugar ahora (la DigiFarm siempre).
   const reachable = (farm, area) => reach(area, (farm && farm.horizons && farm.horizons.unlocked) || []);
   // ---- Residencia (v1.20) ----
@@ -232,6 +237,16 @@
     h.away[petId] = r;
     return { ok: true };
   }
+  // (v1.22) De un destino al de al lado (el bosque y el Nexo) sin pasar por casa: es la misma visita (auto, until y
+  // homeward siguen). pos: dónde aparece; sin pos, en la llegada. Devuelve si cambió.
+  function crossTo(farm, petId, area, pos) {
+    const h = ensure(farm), t = h.away[petId];
+    if (!t || isFarm(area) || isFarm(t.area) || t.area === area || viaOf(t.area) !== viaOf(area) || !reach(area, h.unlocked)) return false;
+    for (const k of ['x', 'y', 'zone', 'section']) delete t[k];
+    t.area = area;
+    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) { t.x = pos.x; t.y = pos.y; if (typeof pos.zone === 'string') t.zone = pos.zone; }
+    return true;
+  }
   // Vuelve a casa (su lugar de casa lo pone quien la trae). Sin petId: la primera de visita (como antes).
   function endTravel(farm, petId) {
     const h = ensure(farm), id = petId == null ? travellerId(farm) : petId;
@@ -273,6 +288,7 @@
     normalize, normalizeTrips, ensure, record, unlocked, playable, pendingShow, markShown,
     cannotTravel, startTravel, endTravel, checkTravel, travel, travellerId, sectionsOf, sectionOf, moveSection,
     awayOf, awayIds, placeOf,
-    FARMS, FARM_SLOTS, homeOf, isFarm, reachable, capacityOf, residentsOf, roomIn, setHome // (v1.20)
+    FARMS, FARM_SLOTS, homeOf, isFarm, reachable, capacityOf, residentsOf, roomIn, setHome, // (v1.20)
+    viaOf, crossTo // (v1.22)
   };
 })();

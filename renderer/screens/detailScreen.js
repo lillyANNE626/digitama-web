@@ -114,6 +114,8 @@
       el('span', null, this.evoEl).textContent = 'EVO';
       this.evoBar = el('span', null, Object.assign(el('div', null, this.evoEl), { className: 'bar' }));
       this.evoText = el('span', null, this.evoEl);
+      // (v1.22) En evolución manual, un click reanuda el crecimiento natural (sin botones nuevos).
+      this.evoEl.onclick = () => this.resumeGrowth();
       const stats = el('div', 'stats', hud);
       hud.insertBefore(stats, prog);
       this.bars = {};
@@ -277,9 +279,11 @@
       this.evoEl.classList.toggle('final', !!evo.final);
       this.evoBar.style.width = evo.final ? '100%' : `${Math.round(evo.progress * 100)}%`;
       this.evoText.textContent = evo.final ? t('detail.evoFinal')
+        : evo.manual ? t('detail.evoManual')
         : evo.locked ? t('detail.evoLocked')
         : evo.minutesLeft > 0 ? formatAge(evo.minutesLeft) : t('detail.evoSoon');
-      this.evoEl.title = evo.final ? t('detail.evoFinalTitle') : t('detail.evoTitle');
+      this.evoEl.title = evo.final ? t('detail.evoFinalTitle') : evo.manual ? t('detail.evoManualTitle') : t('detail.evoTitle');
+      this.evoEl.style.cursor = evo.manual ? 'pointer' : '';
 
       if (!s.dead) {
         // Bloqueado = atenuado pero clickeable, para que el click muestre el motivo.
@@ -332,6 +336,18 @@
       this.renderButtons();
       this.updateHud();
       this.toast(t('farm.newborn'));
+    },
+
+    // (v1.22) Reanudar el crecimiento natural de una en evolución manual, con confirmación (y si va a evolucionar ya, lo
+    // dice). Lo mismo que el botón del Núcleo de Evolución.
+    resumeGrowth() {
+      const s = this.state, info = this.Core.evolutionInfo(s);
+      if (info.final || !info.manual || s.dead) return;
+      const name = window.Notices.label(s, this.farm.pets);
+      if (!confirm(this.Core.resumeTarget(s) ? t('detail.evoResumeNow', { name }) : t('detail.evoResume', { name }))) return;
+      this.Core.setEvolutionMode(s, 'auto');
+      this.GS.saveFarm(this.farm);
+      this.updateHud();
     },
 
     // Mismo criterio que la granja (ui/notices.js): un aviso a la vez, el más importante.

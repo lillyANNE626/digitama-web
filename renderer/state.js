@@ -112,6 +112,8 @@ function fixRepeatedLines(farm) {
     changed.push({ id: pet.id, from: pet.species, to });
     pet.species = to;
     pet.stage = rules[to].stage;
+    // (v1.22) Es otra línea: su historia es la de la nueva, no la que tenía.
+    window.PetCore.ensureEvolution(Object.assign(pet, { evolutionPath: null, discoveredForms: null, formCare: null }));
   }
   return changed;
 }
@@ -129,6 +131,8 @@ const DEFAULT_STATE = (species = randomEgg()) => ({
   sleeping: false,
   dead: false, deathCause: null,
   evoLocked: false, // sólo desde el panel admin
+  // (v1.22) Historia de evolución: ver PetCore.ensureEvolution, que completa lo que está en null
+  evolutionMode: "auto", evolutionPath: null, discoveredForms: null, formCare: null, evoAfter: null,
   bond: 0, lastBondPetAt: null, // vínculo (ver PetCore.TUNING.bond)
   farmX: null, farmY: null, farmZone: null, // posición en la DigiFarm (px del mapa; ver world/farmMap.js)
   personality: null,   // uno de PERSONALITIES; se completa al cargar (ver ensurePersonality)
@@ -152,7 +156,7 @@ function migrate(s) {
     merged.species = Object.keys(rules).find((k) => rules[k].stage === merged.stage) || randomEgg();
     merged.stage = rules[merged.species].stage;
   }
-  return merged;
+  return window.PetCore.ensureEvolution(merged);
 }
 
 // Mascotas sin rasgo (partidas de v1.4 o anteriores) o con uno desconocido: uno fijo según su id
@@ -186,7 +190,7 @@ function newPet(farm) {
   let num = farm.nextNum || 1;
   while (farm.pets.some((p) => p.id === `p${num}`)) num++;
   farm.nextNum = num + 1;
-  return Object.assign(DEFAULT_STATE(freshEgg(farm)), { id: `p${num}`, num });
+  return window.PetCore.ensureEvolution(Object.assign(DEFAULT_STATE(freshEgg(farm)), { id: `p${num}`, num }));
 }
 
 // Ambiente compartido (v1.6): referencia del reloj del mundo y preferencias de luz, en
@@ -565,7 +569,7 @@ function newGame(s) {
   const keep = { id: s.id, num: s.num, generation: (s.generation || 1) + 1, farmX: s.farmX, farmY: s.farmY, farmZone: s.farmZone, evoLocked: s.evoLocked, personality: s.personality, bed: s.bed || null, homeFarm: homeOf(s) };
   const egg = freshEgg(current && current.pets.includes(s) ? current : null, s);
   for (const k of Object.keys(s)) delete s[k];
-  Object.assign(s, DEFAULT_STATE(egg), keep);
+  window.PetCore.ensureEvolution(Object.assign(s, DEFAULT_STATE(egg), keep));
   saveFarm();
 }
 

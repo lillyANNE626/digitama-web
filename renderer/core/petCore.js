@@ -94,22 +94,177 @@
     return !!(window.EVOLUTION_RULES[s.species] || {}).egg;
   }
 
+  // ---- Historia de evolución (v1.22, Digital Nexus) ----
+  // Por mascota, guardada con ella:
+  //   evolutionMode    'auto' (crece sola, como siempre) | 'manual' (sólo cambia de forma en el Nexo)
+  //   evolutionPath    linaje activo, en orden: termina siempre en la especie actual
+  //   discoveredForms  especies a las que llegó de verdad esta mascota (no se pierden al volver atrás)
+  //   formCare         errores de cuidado con los que dejó cada forma: al volver a ella siguen siendo esos, así ir y
+  //                    venir no los borra
+  //   evoAfter         edad (min) antes de la cual no evoluciona sola; sólo tras reanudar el crecimiento natural
+  // evoLocked es otra cosa: el bloqueo del panel admin (también corta la Jogress).
+  const rulesOf = () => window.EVOLUTION_RULES || {};
+  const isSpecies = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(rulesOf(), id);
+  const branchesOf = (species) => (isSpecies(species) && rulesOf()[species].branches) || [];
+
+  // Cómo se une una especie con otra: 'ordinary' (rama de rules.js), 'special' (Jogress / despertar) o null.
+  function linkKind(from, to) {
+    if (branchesOf(from).some((b) => b.to === to)) return 'ordinary';
+    const J = window.Jogress;
+    if (J && (J.RECIPES.some((r) => r.to === to && (r.a === from || r.b === from)) || J.AWAKENINGS.some((r) => r.from === from && r.to === to))) return 'special';
+    return null;
+  }
+
+  // Linaje de una mascota sin historia guardada: sube mientras haya una sola especie que lleve a la actual y su edad
+  // alcance para haberla dejado. Con más de un origen posible (Numemon) o ninguno (Omnimon, Modo Miko) no se inventa.
+  function guessPath(s) {
+    const path = [s.species], rules = rulesOf();
+    for (;;) {
+      const parents = Object.keys(rules).filter((k) => branchesOf(k).some((b) => b.to === path[0]));
+      if (parents.length !== 1 || path.includes(parents[0]) || !(s.ageMinutes >= rules[parents[0]].ageMin)) return path;
+      path.unshift(parents[0]);
+    }
+  }
+
+  // Completa y corrige la historia (partidas anteriores, datos rotos). Repetible. Siempre deja arreglos nuevos: la
+  // Jogress trabaja sobre copias superficiales de la mascota y puede tener que volver atrás.
+  function ensureEvolution(s) {
+    s.evolutionMode = s.evolutionMode === 'manual' ? 'manual' : 'auto';
+    if (!Number.isFinite(s.evoAfter)) s.evoAfter = null;
+    let path = Array.isArray(s.evolutionPath) ? s.evolutionPath.filter(isSpecies) : [];
+    path = path.slice(0, path.lastIndexOf(s.species) + 1);
+    for (let i = path.length - 1; i > 0; i--) if (!linkKind(path[i - 1], path[i])) { path = path.slice(i); break; }
+    s.evolutionPath = path.length ? path : guessPath(s);
+    const forms = Array.isArray(s.discoveredForms) ? s.discoveredForms.filter(isSpecies) : [];
+    s.discoveredForms = [...new Set(forms.concat(s.evolutionPath))];
+    const care = {}, src = s.formCare && typeof s.formCare === 'object' ? s.formCare : {};
+    for (const k of Object.keys(src)) if (isSpecies(k) && Number.isFinite(src[k]) && src[k] >= 0) care[k] = src[k];
+    s.formCare = care;
+    return s;
+  }
+
+  // El único lugar donde una mascota cambia de especie. Una forma nueva empieza sin errores ni llamados; una a la que
+  // vuelve conserva los suyos (y los llamados pendientes siguen).
   function setSpecies(s, species) {
+    ensureEvolution(s);
+    const from = s.species, path = s.evolutionPath;
+    const back = path.length > 1 && path[path.length - 2] === species, link = back || !!linkKind(from, species);
+    const again = link && s.discoveredForms.includes(species);
+    s.formCare[from] = s.careMistakes || 0;
+    s.evolutionPath = back ? path.slice(0, -1) : link ? path.concat(species) : [species];
+    if (!s.discoveredForms.includes(species)) s.discoveredForms = s.discoveredForms.concat(species);
     s.species = species;
     s.stage = (window.EVOLUTION_RULES[species] || {}).stage || s.stage;
-    s.careMistakes = 0;
-    s.calls = {};
+    s.careMistakes = again ? s.formCare[species] || 0 : 0;
+    if (!again) s.calls = {};
+  }
+
+  const hasArt = (species) => !window.FRAME_MAP || !!window.FRAME_MAP[species];
+  const hasDiscoveredForm = (s, species) => (Array.isArray(s.discoveredForms) ? s.discoveredForms : [s.species]).includes(species);
+  // No evoluciona sola: en modo manual, o con el bloqueo del panel admin.
+  const evolutionPaused = (s) => s.evolutionMode === 'manual' || !!s.evoLocked;
+  // Mascotas en plena transformación (Nexo): no evolucionan solas hasta que termine. Sólo de la sesión, no se guarda.
+  const held = new Set();
+  const holdEvolution = (id, on) => { if (on) held.add(id); else held.delete(id); };
+
+  // Forma anterior: { to } si se puede volver a ella; { to: null, why } si no ('first' | 'egg' | 'special' | 'unknown').
+  function getPreviousEvolution(s) {
+    if (isEgg(s)) return { to: null, why: 'egg' };
+    ensureEvolution(s);
+    const to = s.evolutionPath[s.evolutionPath.length - 2];
+    if (!to) {
+      const special = window.Jogress && [].concat(window.Jogress.RECIPES, window.Jogress.AWAKENINGS).some((r) => r.to === s.species);
+      return { to: null, why: special ? 'special' : 'unknown' };
+    }
+    if (isEgg({ species: to })) return { to: null, why: 'first' };
+    if (linkKind(to, s.species) !== 'ordinary') return { to: null, why: 'special' };
+    return { to };
+  }
+
+  // Formas siguientes (una lista, aunque hoy casi siempre haya una): las contiguas que ya descubrió y la que le toca
+  // según las reglas de siempre. { to, discovered, missing }: missing es lo que falta para una nueva ([] = ya puede):
+  // { kind: 'age', minutes } y { kind: 'care', have, max }.
+  function getEvolutionOptions(s) {
+    const rule = rulesOf()[s.species];
+    if (!rule || rule.egg || !rule.branches) return [];
+    ensureEvolution(s);
+    // Una forma sin imagen propia (Numemon) no se ofrece: en su lugar se ve la de siempre, con lo que le falta.
+    const shown = rule.branches.filter((b) => hasArt(b.to)), natural = shown.find((b) => !b.if || b.if(s)) || shown[0];
+    return shown.filter((b) => b === natural || hasDiscoveredForm(s, b.to)).map((b) => {
+      const discovered = hasDiscoveredForm(s, b.to), missing = [];
+      if (!discovered) {
+        if (s.ageMinutes < rule.ageMin) missing.push({ kind: 'age', minutes: rule.ageMin - s.ageMinutes });
+        if (b.if && !b.if(s)) missing.push({ kind: 'care', have: s.careMistakes, max: b.maxMistakes });
+      }
+      return { to: b.to, discovered, missing };
+    }).sort((a, b) => b.discovered - a.discovered);
+  }
+
+  // ¿Puede pasar ahora a `to`? { ok, kind: 'back' | 'restore' | 'discover' } o { ok: false, reason, missing? }.
+  function canTransitionEvolution(s, to) {
+    const no = (reason, more) => Object.assign({ ok: false, reason }, more);
+    if (!s || !isSpecies(to)) return no('missing');
+    if (s.dead) return no('dead');
+    if (isEgg(s) || isEgg({ species: to })) return no('egg');
+    if (s.sleeping) return no('sleeping');
+    if (!hasArt(to)) return no('assets');
+    if (getPreviousEvolution(s).to === to) return { ok: true, kind: 'back' };
+    const opt = getEvolutionOptions(s).find((o) => o.to === to);
+    if (!opt) return no(linkKind(s.species, to) === 'special' || linkKind(to, s.species) === 'special' ? 'special' : 'path');
+    if (opt.missing.length) return no('locked', { missing: opt.missing });
+    return { ok: true, kind: opt.discovered ? 'restore' : 'discover' };
+  }
+
+  // Cambio de forma pedido por el jugador: valida, cambia y guarda, o no toca nada. Deja a la mascota en modo manual.
+  // opts.from: la especie que se confirmó (si mientras tanto cambió, no se hace); opts.save(): false o error = se deshace.
+  const EVO_FIELDS = ['species', 'stage', 'careMistakes', 'calls', 'evolutionMode', 'evolutionPath', 'discoveredForms', 'formCare', 'evoAfter'];
+  function applyEvolutionTransition(s, to, opts) {
+    const o = opts || {};
+    if (o.from && s && s.species !== o.from) return { ok: false, reason: 'changed' };
+    const check = canTransitionEvolution(s, to);
+    if (!check.ok) return check;
+    const before = {}, from = s.species;
+    for (const k of EVO_FIELDS) before[k] = s[k];
+    setSpecies(s, to);
+    s.evolutionMode = 'manual';
+    s.evoAfter = null;
+    let saved = true;
+    if (o.save) { try { saved = o.save() !== false; } catch { saved = false; } }
+    if (!saved) { Object.assign(s, before); return { ok: false, reason: 'save' }; }
+    return { ok: true, kind: check.kind, from, to };
+  }
+
+  // Al reanudar el crecimiento natural: la especie a la que pasaría enseguida (ya cumple todo), o null.
+  function resumeTarget(s) {
+    const rule = rulesOf()[s.species];
+    if (!rule || rule.ageMin == null || !rule.branches || s.ageMinutes < rule.ageMin) return null;
+    const b = rule.branches.find((x) => !x.if || x.if(s));
+    return b ? b.to : null;
+  }
+  // Reanudar suelta también el bloqueo del panel. evoAfter: desde acá evoluciona de a una etapa por vez, con el tiempo
+  // que separa a una de otra, aunque por edad ya le correspondan varias (ver checkEvolution).
+  function setEvolutionMode(s, mode) {
+    if (mode !== 'auto' && mode !== 'manual') return false;
+    ensureEvolution(s);
+    if (mode === 'auto') { if (evolutionPaused(s)) s.evoAfter = s.ageMinutes; s.evoLocked = false; } else s.evoAfter = null;
+    s.evolutionMode = mode;
+    return true;
   }
 
   // force: ignora la edad mínima y el bloqueo (panel admin). Las condiciones de rama sí aplican.
   function checkEvolution(s, events, force) {
     const rule = window.EVOLUTION_RULES[s.species];
     if (!rule || rule.ageMin == null || !rule.branches) return false;
-    if (!force && s.evoLocked) return false;
-    if (!force && s.ageMinutes < rule.ageMin) return false;
+    if (!force && (evolutionPaused(s) || held.has(s.id))) return false;
+    if (!force && s.ageMinutes < Math.max(rule.ageMin, s.evoAfter || 0)) return false;
     const branch = rule.branches.find((b) => !b.if || b.if(s));
     if (!branch) return false;
     setSpecies(s, branch.to);
+    if (s.evoAfter != null) {
+      // Tras reanudar: si la que sigue también está cumplida por edad, espera lo que dura esta etapa.
+      const next = window.EVOLUTION_RULES[s.species];
+      s.evoAfter = next && next.ageMin != null && s.ageMinutes >= next.ageMin ? s.ageMinutes + (next.ageMin - rule.ageMin) : null;
+    }
     // Eclosión: 'hatched' primero (su aviso gana el empate) y 'evolved' igual, para todo lo que
     // ya reacciona a un cambio de especie (sprite, sonido, guardado).
     if (rule.egg) events.push('hatched');
@@ -300,11 +455,13 @@
   function evolutionInfo(s) {
     const rule = window.EVOLUTION_RULES[s.species];
     if (!rule || rule.ageMin == null || !rule.branches) return { final: true };
+    const at = Math.max(rule.ageMin, s.evoAfter || 0);
     return {
       final: false,
-      locked: !!s.evoLocked,
-      minutesLeft: Math.max(0, rule.ageMin - s.ageMinutes),
-      progress: Math.min(1, s.ageMinutes / rule.ageMin)
+      locked: evolutionPaused(s),
+      manual: s.evolutionMode === 'manual', // (v1.22)
+      minutesLeft: Math.max(0, at - s.ageMinutes),
+      progress: Math.min(1, s.ageMinutes / at)
     };
   }
 
@@ -363,5 +520,7 @@
     return events;
   }
 
-  window.PetCore = { TUNING, clamp, tick, tickPets, act, blockedReason, applyOffline, setSpecies, isEgg, evolveNow, socialBonus, playBond, bondLevel, bondProgress, evolutionInfo };
+  window.PetCore = { TUNING, clamp, tick, tickPets, act, blockedReason, applyOffline, setSpecies, isEgg, evolveNow, socialBonus, playBond, bondLevel, bondProgress, evolutionInfo,
+    // (v1.22) Historia y navegación de evolución
+    ensureEvolution, linkKind, hasDiscoveredForm, getPreviousEvolution, getEvolutionOptions, canTransitionEvolution, applyEvolutionTransition, evolutionPaused, setEvolutionMode, resumeTarget, holdEvolution };
 })();

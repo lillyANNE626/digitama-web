@@ -47,6 +47,9 @@
     urgent: { hunger: 20, energy: 15 },  // de excursión, con menos que esto (o enferma, o con un llamado) vuelve antes
     hopPerMin: 0.15,               // en el bosque, la chance (por minuto) de seguir por el sendero a la otra sección…
     hopToAnomaly: 4,               // …mucho más si la anomalía del bosque espera allá
+    // (v1.22) El Nexo Digital: la chance (por minuto) de pasar del claro al Nexo y de volver al bosque, en una excursión
+    // por su cuenta (× go del rasgo a la ida); como mucho max a la vez allá, que nunca se llene.
+    nexus: { goPerMin: 0.06, backPerMin: 0.1, max: 2 },
     investigateMs: [45000, 120000], // fuera de cámara: desde que está en la sección de la anomalía hasta encontrarla
     sideGap: 20                    // px del mapa: de qué lado de la anomalía queda la que la encontró (como en pantalla)
   };
@@ -109,22 +112,25 @@
   }
   // (v1.20) El mapa de cada granja residencial.
   const farmMap = (id) => (id === 'frontier_farm' ? window.MEADOW_FARM_MAP : window.FARM_MAP) || null;
-  // En una granja (la DigiFarm sin farmId), junto a la terminal que lleva a `area` (por la que vuelve o llega); si ahí no
-  // hay lugar, null (vuelve a donde estaba antes de irse). Corrida un poco si ya hay alguien ahí (petId: quien llega).
-  function homeSpot(area, farmId, farm, petId) {
-    const map = farmMap(farmId), term = map && (map.terminals || []).find((d) => d.area === area);
-    if (!term) return null;
-    const nav = navOf(map);
+  // (v1.22) El mapa donde está la terminal que une el bosque con el Nexo, de cada lado.
+  const crossMap = (area) => (area === 'digital_nexus' ? window.DIGITAL_NEXUS_MAP : area === 'data_forest' ? sectionMap(H().sectionsOf(area)[0]) : null) || null;
+  // Junto a la terminal de `map` que lleva a `area`, lejos de `others` ([{ x, y }]); null si no hay lugar.
+  function termSpot(map, area, others) {
+    const term = map && (map.terminals || []).find((d) => d.area === area), nav = term && navOf(map);
     if (!nav) return null;
-    const h = H(), here = farm ? (farm.pets || []).filter((p) => p.id !== petId && h && h.placeOf(farm, p.id).area === (farmId || 'home')) : [];
-    const pos = (p) => { const t = h && h.awayOf(farm, p.id); return t ? (Number.isFinite(t.x) ? t : null) : (Number.isFinite(p.farmX) ? { x: p.farmX, y: p.farmY } : null); };
-    const others = here.map(pos).filter(Boolean);
     for (const [dx, dy] of ARRIVE_OFFSETS) {
       const p = { x: term.x + 18 + dx, y: term.y + 8 + dy };
       if (nav.walkable(p.x, p.y, term.zone) && !others.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 10)) return Object.assign({ zone: term.zone }, p);
     }
     const p = { x: term.x + 18, y: term.y + 8 };
     return nav.walkable(p.x, p.y, term.zone) ? Object.assign({ zone: term.zone }, p) : null;
+  }
+  // En una granja (la DigiFarm sin farmId), junto a la terminal que lleva a `area` (por la que vuelve o llega); si ahí no
+  // hay lugar, null (vuelve a donde estaba antes de irse). Corrida un poco si ya hay alguien ahí (petId: quien llega).
+  function homeSpot(area, farmId, farm, petId) {
+    const h = H(), here = farm ? (farm.pets || []).filter((p) => p.id !== petId && h && h.placeOf(farm, p.id).area === (farmId || 'home')) : [];
+    const pos = (p) => { const t = h && h.awayOf(farm, p.id); return t ? (Number.isFinite(t.x) ? t : null) : (Number.isFinite(p.farmX) ? { x: p.farmX, y: p.farmY } : null); };
+    return termSpot(farmMap(farmId), area, here.map(pos).filter(Boolean));
   }
 
   // ---- Cambios de lugar (los usan la granja y apply) ----
@@ -138,18 +144,30 @@
     if (p) Object.assign(t, { x: p.x, y: p.y, zone: p.zone });
     return true;
   }
+  // (v1.22) Cruza entre el bosque y el Nexo: aparece junto a la terminal que lleva de donde viene. manual: la mandó el
+  // jugador; se queda allá hasta que la traiga (deja de ser una excursión que termina sola).
+  function cross(farm, petId, area, manual) {
+    const h = H(), t = h.awayOf(farm, petId), from = t && t.area, map = crossMap(area);
+    if (!t || !map) return false;
+    const others = h.awayIds(farm).filter((id) => id !== petId).map((id) => h.awayOf(farm, id)).filter((o) => o.area === area && (h.sectionOf(farm, o.pet) || null) === (map.section || null) && Number.isFinite(o.x));
+    if (!h.crossTo(farm, petId, area, termSpot(map, from, others))) return false;
+    if (manual && !t.homeward) { delete t.auto; delete t.until; }
+    const tr = h.ensure(farm).trips;
+    if (tr.inv && tr.inv.pet === petId) tr.inv = null;
+    return true;
+  }
   // Vuelve a casa (junto a la terminal de su destino) y empieza su pausa antes de poder salir otra vez. (v1.20) A su
   // granja: junto a la terminal que lleva a donde estaba (el bosque o la otra granja).
   function goHome(farm, petId, rnd) {
     const h = H(), t = h.awayOf(farm, petId), pet = petOf(farm, petId);
     if (!t || !h.endTravel(farm, petId)) return false;
-    const p = homeSpot(t.area, h.homeOf(pet), farm, petId);
+    const area = h.viaOf(t.area), p = homeSpot(area, h.homeOf(pet), farm, petId); // (v1.22) del Nexo, por el bosque
     if (pet && p) { pet.farmX = p.x; pet.farmY = p.y; pet.farmZone = p.zone; }
     const tr = h.ensure(farm).trips;
     const open = meadowOpen(farm);
     tr.rest[petId] = tr.clock + restFor(pet, rnd, open);
     if (t.auto) tr.quiet = tr.clock + Math.round(span(open ? CONFIG.meadow.quietMs : CONFIG.quietMs, rnd)); // la próxima excursión de cualquiera, más tarde
-    recentOf(farm).set(petId, t.area); // (v1.20.1) a dónde fue (la sesión): la próxima, mejor otro lugar
+    recentOf(farm).set(petId, area); // (v1.20.1) a dónde fue (la sesión): la próxima, mejor otro lugar
     if (tr.inv && tr.inv.pet === petId) tr.inv = null;
     return true;
   }
@@ -203,6 +221,15 @@
       if (!pet || pet.dead || pet.sleeping) continue; // dormida, sigue allá; al despertar, retoma
       const done = t.auto && Number.isFinite(t.until) && now >= t.until, need = t.auto && urgent(pet);
       if (t.homeward || done || need) { out.push({ type: 'return', pet: id, why: t.homeward ? 'home' : need ? 'needs' : 'done', auto: !!t.auto }); leaving.add(id); continue; }
+      // (v1.22) A veces, del claro al Nexo o de vuelta al bosque (sin su mapa, no hay a dónde). Sólo pasea: nada de lo que
+      // hace allá sola cambia su evolución.
+      if (t.auto && crossMap('digital_nexus') && !(live(id) && busy(id))) {
+        const N = CONFIG.nexus, inNexus = t.area === 'digital_nexus';
+        const go = !inNexus && t.area === 'data_forest' && sectionNow(farm, id) === h.sectionsOf('data_forest')[0]
+          && h.awayIds(farm).filter((o) => h.awayOf(farm, o).area === 'digital_nexus').length < N.max;
+        const rate = inNexus ? N.backPerMin : go ? N.goPerMin * traitOf(pet).go : 0;
+        if (rate && rnd() < 1 - Math.exp(-rate * ms / MIN)) { out.push({ type: 'cross', pet: id, to: inNexus ? 'data_forest' : 'digital_nexus', auto: true }); leaving.add(id); continue; }
+      }
       const sections = h.sectionsOf(t.area);
       if (t.auto && sections.length > 1) {
         const from = sectionNow(farm, id), F = FD(), a = farm.forest && farm.forest.anomaly;
@@ -274,6 +301,7 @@
     // (v1.20.1) from: la sección de la que vuelve (para que la granja sepa si lo vio).
     if (it.type === 'return') { const t = H().awayOf(farm, it.pet), area = t && t.area, from = t && sectionNow(farm, it.pet); return goHome(farm, it.pet, rnd) ? { type: 'return', pet: it.pet, area, from, auto: it.auto, why: it.why } : null; }
     if (it.type === 'hop') { const from = sectionNow(farm, it.pet); return hop(farm, it.pet, it.to) ? { type: 'hop', pet: it.pet, from, to: it.to } : null; }
+    if (it.type === 'cross') { const t = H().awayOf(farm, it.pet), from = t && t.area; return cross(farm, it.pet, it.to, !it.auto) ? { type: 'cross', pet: it.pet, from, to: it.to, auto: !!it.auto } : null; } // (v1.22)
     if (it.type === 'discover') { const r = discover(farm, it.pet, it.key); return r ? Object.assign({ type: 'discover', pet: it.pet }, r) : null; }
     return null;
   }
@@ -333,10 +361,11 @@
       return h.reachable(farm, other) && h.reachable(farm, 'frontier_farm') ? { type: 'depart', pet: petId, area: other, until: clock + tripFor(pet, rnd) } : null;
     }
     if (kind === 'visit') return null;
+    if (kind === 'nexus') return t && !h.isFarm(t.area) ? { type: 'cross', pet: petId, to: t.area === 'digital_nexus' ? 'data_forest' : 'digital_nexus', auto: !!t.auto } : null; // (v1.22)
     if (!t) return kind === 'return' || kind === 'hop' ? null : { type: 'depart', pet: petId, area: 'data_forest', until: clock + tripFor(pet, rnd) };
     if (kind === 'hop') { const to = h.sectionsOf(t.area).find((s) => s !== sectionNow(farm, petId)); return to ? { type: 'hop', pet: petId, to } : null; }
     return kind === 'depart' ? null : { type: 'return', pet: petId, why: 'admin', auto: !!t.auto };
   }
 
-  window.Excursions = { CONFIG, canDepart, urgent, restFor, tripFor, tick, apply, run, dispatch, intentFor, spawnForest, depart, goHome, hop, discover, arrivalIn, homeSpot, sectionMap, navOf, farmMap, destFor };
+  window.Excursions = { CONFIG, canDepart, urgent, restFor, tripFor, tick, apply, run, dispatch, intentFor, spawnForest, depart, goHome, hop, cross, discover, arrivalIn, homeSpot, sectionMap, navOf, farmMap, destFor };
 })();

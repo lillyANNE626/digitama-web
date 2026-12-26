@@ -29,13 +29,15 @@
     links: [],
     // El pie de la terminal de vuelta (como las de la granja). (v1.19.1) El monumento se mudó a la ribera.
     obstacles: [
-      { rect: [119, 173, 10, 6], terminal: 'home' } // = pie de la terminal (x - 5, y - 5, 10, 6)
+      { rect: [119, 173, 10, 6], terminal: 'home' }, // = pie de la terminal (x - 5, y - 5, 10, 6)
+      { rect: [443, 179, 10, 6], terminal: 'digital_nexus' } // (v1.22)
     ],
 
     // Llegada: junto a la terminal de vuelta (oeste, al pie de la playa del río).
     spawn: { x: 152, y: 190, zone: 'claro' },
     // La terminal de vuelta a casa (la misma hoja que las de la granja; click: volver). Su pie, un obstáculo.
-    terminals: [{ area: 'home', x: 124, y: 178, zone: 'claro' }],
+    terminals: [{ area: 'home', x: 124, y: 178, zone: 'claro' },
+      { area: 'digital_nexus', x: 448, y: 184, zone: 'claro' }], // (v1.22) más adentro: el Nexo Digital
     // (v1.18) El sendero del este lleva a la ribera (click: ir). arrive: dónde aparece la mascota al volver por acá.
     trails: [{ to: 'riverside', x: 500, y: 208, rect: [488, 186, 24, 42], dir: 'e', arrive: { x: 474, y: 206, zone: 'claro' } }],
     // (v1.18) Atracciones (world/forestAttractions.js): siempre están, no se guardan. x, y: la base del dibujo.

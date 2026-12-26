@@ -49,7 +49,7 @@
   // Sheets viejos (DS): una animación se muestra en la granja sólo si es del tamaño del walk.
   const MAP_SIZE_TOLERANCE = 1.3;
   // Cámara: con "seguir" activo centra a la mascota seleccionada (un poco por encima de los pies).
-  const CAMERA = { follow: 5, headOffset: 28 };
+  const CAMERA = { follow: 5, headOffset: 28, coreLift: 34 }; // coreLift (v1.22): en el Núcleo, para que el panel no la tape
   // Cámara automática ("idle cam"): sin tocar nada un rato, la cámara va sola a lo que está pasando
   // (un encuentro, una que camina o hace una animación) con un seguimiento más lento, de documental.
   // Cualquier click, arrastre o tecla devuelve el control enseguida.
@@ -86,7 +86,8 @@
   // (v1.17) Lugares que esta pantalla sabe mostrar, por id. Casa: la granja. (v1.18) Un destino puede tener varias
   // secciones (map.area + map.section): el Bosque de Datos, el claro y la ribera (farm.horizons.travel.section).
   // (v1.20) Y la Granja Pradera (frontier_farm): la segunda granja residencial.
-  const LOCATIONS = () => ({ home: window.FARM_MAP, frontier_farm: window.MEADOW_FARM_MAP, data_forest: window.DATA_FOREST_MAP, data_forest_river: window.DATA_FOREST_RIVER_MAP });
+  const LOCATIONS = () => ({ home: window.FARM_MAP, frontier_farm: window.MEADOW_FARM_MAP, data_forest: window.DATA_FOREST_MAP, data_forest_river: window.DATA_FOREST_RIVER_MAP, digital_nexus: window.DIGITAL_NEXUS_MAP }); // (v1.22) el Nexo Digital
+  const nexusCore = () => window.EvolutionCore || null; // (v1.22) world/evolutionCore.js
   const FARM_IDS = ['home', 'frontier_farm']; // (v1.20) los lugares residenciales
   const TRAIL_PAD = 6; // px del mapa alrededor del sendero que también cuentan para el click
   // Viaje: transición digital (fundido de bloques), la cámara a la terminal que aparece y sus nombres.
@@ -99,7 +100,7 @@
   // (v1.19) La cámara automática también visita otros lugares ocupados: no antes de minMs en este, ni más seguido que
   // cooldownMs; cada checkMs lo considera (con esta chance; un lugar con algo nuevo, siempre).
   const IDLE_PLACES = { minMs: 25000, cooldownMs: 60000, checkMs: 5000, chance: 0.35, hotMs: 90000 };
-  const AREA_NAME = { home: 'farm.travel.area.home', data_forest: 'farm.travel.area.data_forest', frontier_farm: 'farm.travel.area.frontier_farm', special: 'farm.travel.area.special' };
+  const AREA_NAME = { home: 'farm.travel.area.home', data_forest: 'farm.travel.area.data_forest', frontier_farm: 'farm.travel.area.frontier_farm', special: 'farm.travel.area.special', digital_nexus: 'farm.travel.area.digital_nexus' };
   const TRAVEL_WHY = { missing: 'farm.travel.why.missing', dead: 'farm.travel.why.dead', egg: 'farm.travel.why.egg', sleeping: 'farm.travel.why.sleeping', away: 'farm.travel.why.away', elsewhere: 'farm.travel.why.elsewhere' };
 
   const ICON_PX = 2; // íconos pixel de 9x9 a 2px por celda = 18px
@@ -175,6 +176,7 @@
 
       if (window.WorldTerminals) window.WorldTerminals.load(window.loadImage, window.location.href); // (v1.17) sin esperar
       if (window.audioManager && window.audioManager.setPlace) window.audioManager.setPlace(this.isMainFarm() ? null : (this.map.ambient || { water: [] })); // (v1.18; v1.20 la Pradera, su agua)
+      if (window.NexusAmbience) window.NexusAmbience.load(this.map, window.loadImage, window.location.href, () => engine.requestRender()); // (v1.22)
       const bg = await window.loadImage(new URL(`../assets/${this.map.image}`, window.location.href).href);
       if (this.token !== token) return;
       this.bg = bg;
@@ -241,6 +243,7 @@
     exit() {
       this.active = false; this.ready = false; // (v1.10) para mostrar avisos sólo cuando la granja está en pantalla
       if (this.drag) this.dropHeld(); // (v1.19) una mascota en brazos queda donde la soltaron (un lugar válido)
+      if (nexusCore()) { nexusCore().cancel(); nexusCore().setHover(false); } // (v1.22) el núcleo queda libre
       // (v1.19) Su lugar, guardado como está: al volver se nota qué movió world/excursions.js mientras tanto (reconcile).
       for (const v of (this.views || new Map()).values()) if (this.farm) this.saveAgent(v.pet, v.agent);
       this.releaseBedDrag(); // (v1.11) una cama a medio mover vuelve a su lugar y nadie la tiene reservada
@@ -509,6 +512,8 @@
       const H = window.Horizons, W = window.WorldTerminals, out = [];
       const terms = (this.terms || []).filter((tm) => !tm.appear && (tm.area === 'home' || (H && H.playable(tm.area))));
       for (const p of W ? W.pois(terms, this.nav) : []) out.push(Object.assign({}, p, { id: `gate:${p.area}`, name: 'Salida', gate: { kind: 'terminal', area: p.area } }));
+      // (v1.22) El centro del Núcleo de Evolución: sólo se va a propósito, como a una salida (world/evolutionCore.js).
+      if (this.map.core) { const c = this.map.core.center; out.push({ id: 'gate:core', name: 'Núcleo', x: c.x, y: c.y, zone: c.zone, spots: [{ x: c.x, y: c.y, exact: true, reserved: true }], gate: { kind: 'core' } }); }
       for (const tr of this.isHome() ? [] : this.map.trails || []) {
         const a = tr.arrive;
         if (a && this.nav && this.nav.walkable(a.x, a.y, a.zone)) out.push({ id: `gate:${tr.to}`, name: 'Sendero', x: a.x, y: a.y, zone: a.zone, spots: [{ x: a.x, y: a.y, tx: tr.x }], gate: { kind: 'trail', to: tr.to } });
@@ -552,6 +557,7 @@
     // Terminal de casa: el destino, si se puede ir, quién viaja (la elegida, o otra que pueda) y Viajar / Cancelar.
     // Terminal de un destino sin contenido todavía: lo dice, sin botón de viaje. En el destino: volver a casa.
     openTerminal(term) {
+      if (nexusCore()) nexusCore().cancel(); // (v1.22)
       this.closeBasket();
       this.closeTerminal();
       const el = document.createElement('div');
@@ -634,7 +640,7 @@
       }
       mk('div', 'tm-state ok', null, t('farm.travel.available'));
       mk('div', 'tm-label', null, t('farm.travel.who'));
-      who(pets);
+      who(this.isHome() ? pets : this.presentPets()); // (v1.22) afuera, sólo las que están acá
       const pick = pets.find((p) => p.id === this.termPick);
       actions('travel', pick && this.homeOf(pick) === area ? t('farm.travel.goHome') : t('farm.travel.go'), !!pick && !this.whyNot(pick, area));
     },
@@ -645,7 +651,7 @@
     whyNot(p, area) {
       const H = window.Horizons, here = this.locOf(p.id) === (this.locId || 'home'), t = H.awayOf(this.farm, p.id);
       if (!this.isHome() && area === 'home') return here ? null : 'missing';
-      if (!this.isHome()) return t ? 'away' : H.cannotTravel(p);
+      if (!this.isHome()) return !here ? 'elsewhere' : t && t.area === area ? 'away' : H.cannotTravel(p); // (v1.22) entre el bosque y el Nexo: las que están acá
       if (!here) return t ? 'away' : 'elsewhere';
       if (H.isFarm && H.isFarm(area) && this.homeOf(p) === area) return t ? null : 'missing';
       if (t) return 'away';
@@ -685,6 +691,7 @@
     homeGate(petId) {
       const H = window.Horizons, t = H.awayOf(this.farm, petId), first = t && H.sectionsOf(t.area)[0];
       if (t && H.isFarm && H.isFarm(t.area)) return { kind: 'terminal', area: this.homeOf(this.farm.pets.find((p) => p.id === petId)) };
+      if (t && H.viaOf(t.area) !== t.area) return { kind: 'terminal', area: H.viaOf(t.area) }; // (v1.22) del Nexo, primero al bosque
       return first && H.sectionOf(this.farm, petId) !== first ? { kind: 'trail', to: first } : { kind: 'terminal', area: 'home' };
     },
     // (v1.20) ¿Esta salida la lleva a su casa? Afuera, la terminal de vuelta ('home'); en una granja, la que lleva a la suya.
@@ -709,6 +716,7 @@
     // opts: { manual, auto, until, now }. Devuelve si salió (o va saliendo).
     leave(petId, gate, opts) {
       opts = opts || {};
+      if (nexusCore() && !nexusCore().release(petId)) return false; // (v1.22) transformándose: no se va a ningún lado
       const v = this.views && this.views.get(petId), now = performance.now();
       if (v && this.brain && this.token != null && !opts.now && this.isLive(petId)) {
         // (v1.19.2) A casa: la terminal de vuelta, o el sendero de una que va volviendo (camina más rápido si lo pidió).
@@ -766,7 +774,9 @@
       if (!E || !pet) return false;
       const t0 = H.awayOf(this.farm, petId), wasHomeward = !!(t0 && t0.homeward), home = this.gateHome(petId, gate);
       let ok = false;
-      if (gate.kind === 'terminal' && !home) ok = E.depart(this.farm, petId, gate.area, opts.auto ? { auto: true, until: opts.until } : null);
+      const crossing = gate.kind === 'terminal' && !home && !!t0 && !H.isFarm(t0.area); // (v1.22) del bosque al Nexo, o al revés
+      if (crossing) ok = E.cross(this.farm, petId, gate.area, !!opts.manual);
+      else if (gate.kind === 'terminal' && !home) ok = E.depart(this.farm, petId, gate.area, opts.auto ? { auto: true, until: opts.until } : null);
       else if (gate.kind === 'terminal') ok = E.goHome(this.farm, petId);
       else ok = E.hop(this.farm, petId, gate.to);
       if (!ok) return false;
@@ -783,6 +793,7 @@
       if (gate.kind === 'trail') note = opts.manual && !wasHomeward ? { icon: 'star', text: t(`farm.trail.arrived.${gate.to}`, { name }) } : null;
       else if (home) note = { icon: 'home', text: t('farm.travel.back', { name }) };
       else if (H.isFarm && H.isFarm(gate.area)) note = { icon: 'star', text: t(opts.manual ? 'farm.travel.arrivedFarm' : 'farm.trip.visit', { name, area: t(AREA_NAME[gate.area]) }) }; // (v1.20)
+      else if (crossing && (wasHomeward || !opts.manual)) note = null; // de paso, o por su cuenta: sin aviso
       else note = opts.manual ? { icon: 'star', text: t('farm.travel.arrived', { name, area: t(AREA_NAME[gate.area]) }) } : { icon: 'star', text: t('farm.trip.left', { name }) };
       this.markHot(to);
       if (opts.quiet) { if (note) this.flashNotice(null, Object.assign({ priority: 5 }, note)); return true; }
@@ -857,7 +868,7 @@
       if (it.type !== 'return' && this.isBusy(it.pet)) return 'busy';
       const v = this.views.get(it.pet);
       if (it.type === 'return' && (v.held || this.isBusy(it.pet))) return 'busy';
-      const gate = it.type === 'depart' ? { kind: 'terminal', area: it.area } : it.type === 'hop' ? { kind: 'trail', to: it.to } : this.homeGate(it.pet);
+      const gate = it.type === 'depart' ? { kind: 'terminal', area: it.area } : it.type === 'cross' ? { kind: 'terminal', area: it.to } : it.type === 'hop' ? { kind: 'trail', to: it.to } : this.homeGate(it.pet);
       // Una vuelta que pidió el jugador (le falta el tramo del claro a casa) sigue siendo suya: si no llega, se va igual.
       const opts = it.type === 'depart' ? { auto: true, until: it.until } : it.type === 'return' && !it.auto ? { manual: true } : { auto: true };
       return this.leave(it.pet, gate, opts) ? 'taken' : 'busy';
@@ -868,6 +879,7 @@
       // (v1.20.1) Las de un lugar que no se mira también (sigue vivo: no se las saca de un picnic o del bote).
       if (!this.isLive(petId)) { const s = this.stash && this.stash[this.locOf(petId)], o = s && s.views && s.views.get(petId); return !!(o && this.busyView(o)); }
       const v = this.views && this.views.get(petId);
+      if (nexusCore() && nexusCore().using(petId)) return true; // (v1.22) en el Núcleo de Evolución
       return !!v && (this.busyView(v) || this.deps().has(petId));
     },
     busyView(v) {
@@ -1000,8 +1012,15 @@
       return this.brain.forceVisit(v, [...this.views.values()], now, 'bote');
     },
     attractionReady(kind) {
+      if (kind === 'core') return !(nexusCore() && nexusCore().active()); // (v1.22) en uso, nadie va a mirarlo
       const A = window.ForestAttractions, a = (this.attractions || []).find((o) => o.kind === kind);
       return !!(A && a && A.ready(a, performance.now()));
+    },
+    // (v1.22) ¿La plataforma del Núcleo de Evolución bajo el puntero?
+    coreAtPoint(x, y) {
+      if (!this.cam || !this.map.core || !nexusCore()) return false;
+      const p = this.mapPoint(x, y);
+      return nexusCore().contains(this.map, p.x, p.y);
     },
     // (v1.18) La anomalía del bosque espera en otra sección: ¿en la que lleva este sendero?
     anomalyBeyond(tr) {
@@ -1105,6 +1124,7 @@
     // IDLE_PLACES.minMs en este ni más seguido que cooldownMs, y no si acá pasa algo (un encuentro, algo que se arma).
     // Un lugar con algo nuevo (alguien llegó, encontró algo: markHot) va primero.
     visitPlace(now) {
+      if (nexusCore() && nexusCore().active()) return false; // (v1.22) la cámara no se va con el núcleo en uso
       if (!this.idleCamOn || this.transition || this.focusShot || this.drag || !this.engine || this.token == null) return false;
       if (now - (this.placeSince || 0) < IDLE_PLACES.minMs || now - (this.placeSwitchAt || -Infinity) < IDLE_PLACES.cooldownMs) return false;
       if (now < (this.placeCheckAt || 0)) return false;
@@ -1215,6 +1235,7 @@
     // Material del suelo en un punto del mapa: 'dirt' si cae en una región de tierra (FARM_MAP.materials),
     // si no 'grass'. Punto en polígono (ray casting); las regiones son pocas.
     surfaceAt(x, y) {
+      if (this.map.surface) return this.map.surface; // (v1.22) un lugar de un solo piso (el Nexo)
       for (const poly of (this.map.materials && this.map.materials.dirt) || []) {
         let inside = false;
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -1245,6 +1266,7 @@
         sfx('groundLand');
         return 'dirt';
       }
+      if (this.surfaceAt(feet.x, feet.y) === 'floor') { sfx('groundLand'); return 'floor'; }
       if (this.effects) this.effects.spawn('foliage.grassMovement', feet.x + 6, feet.y + 6, { at: now });
       sfx('foliageRustle');
       return 'grass';
@@ -1827,6 +1849,7 @@
     onLangChange() {
       this.updateFollowBtn();
       this.updateAddBtn();
+      if (nexusCore()) nexusCore().render(); // (v1.22)
       if (this.basketPanel) this.renderBasket(); // (v1.16)
       if (this.termPanel && !this.movePanel) this.renderTerminal(); // (v1.17)
       if (this.homeBtn) this.homeBtn.title = t('farm.travel.returnHome');
@@ -2084,7 +2107,8 @@
     updateCamera(width, height, dt, now) {
       const viewW = width / VIEW_SCALE, viewH = height / VIEW_SCALE;
       // (v1.18) En el bote, al bote. (v1.19) Sin nadie en el lugar (la última acaba de irse), la cámara queda donde está.
-      const av = this.activeView(), map = this.map;
+      const core = nexusCore() ? nexusCore().framed() : null; // (v1.22) en el núcleo: a ella, arriba del panel
+      const av = core || this.activeView(), map = this.map;
       const a = !av ? (this.cam ? { x: this.cam.x + viewW / 2, y: this.cam.y + CAMERA.headOffset + viewH / 2 } : map.spawn) : av.ridePose ? { x: av.ridePose.x, y: av.ridePose.y } : av.agent;
       if (!this.idleCamOn && !this.drag && !this.pan && now - this.lastInputAt >= IDLE_CAM.delayMs) {
         this.idleCamOn = true;
@@ -2092,13 +2116,13 @@
       }
       // (v1.17) Una terminal que se materializa: la cámara va a mirarla un rato (cualquier input la devuelve).
       if (this.focusShot && now >= this.focusShot.until) this.focusShot = null;
-      this.visitPlace(now); // (v1.19) la automática, a veces, a otro lugar ocupado
-      const shot = this.focusShot || (this.idleCamOn ? this.pickShot(now) : null);
+      if (!core) this.visitPlace(now); // (v1.19) la automática, a veces, a otro lugar ocupado
+      const shot = this.focusShot || (this.idleCamOn && !core ? this.pickShot(now) : null);
       const focus = shot || a;
-      const target = { x: focus.x - viewW / 2, y: focus.y - CAMERA.headOffset - viewH / 2 };
+      const target = { x: focus.x - viewW / 2, y: focus.y - CAMERA.headOffset - viewH / 2 + (core ? CAMERA.coreLift : 0) };
       const tx = Math.max(0, Math.min(map.width - viewW, target.x)), ty = Math.max(0, Math.min(map.height - viewH, target.y));
       const held = this.drag && this.drag.moved && this.drag.view === this.activeView();
-      let chase = this.follow && !held;
+      let chase = (this.follow || !!core) && !held;
       if (shot) {
         // Una quieta que ya se ve bien (en el centro de la pantalla) no necesita recentrarse: la
         // cámara queda quieta y el motor vuelve a sus 8 fps. Si arranca a moverse, llega hasta el final.
@@ -2141,6 +2165,7 @@
       if (!this.views) return;
       await this.syncViews();
       this.updateAddBtn();
+      if (nexusCore()) nexusCore().refresh(); // (v1.22) su panel, al día
       for (const pet of pets) {
         const n = window.Notices.pick(byPet[pet.id]);
         const v = this.views.get(pet.id);
@@ -2340,6 +2365,7 @@
       if (!this.cam) return;
       const { x, y } = toCanvasXY(e);
       const v = e.button === 0 && !this.transition ? this.petAt(x, y) : null;
+      if (v && nexusCore() && !nexusCore().release(v.pet.id)) return; // (v1.22) transformándose: no se la levanta
       if (v) {
         this.closeBasket(); // (v1.16)
         this.closeTerminal(); // (v1.17)
@@ -2363,6 +2389,13 @@
         this.closeBasket();
         this.closeTerminal();
         this.pan = { x, y, camX: this.cam.x, camY: this.cam.y, moved: false, trail };
+        return;
+      }
+      // (v1.22) El Núcleo de Evolución: un click (sin arrastrar) lleva ahí a la elegida y abre su panel.
+      if (e.button === 0 && this.coreAtPoint(x, y)) {
+        this.closeBasket();
+        this.closeTerminal();
+        this.pan = { x, y, camX: this.cam.x, camY: this.cam.y, moved: false, core: true };
         return;
       }
       // (v1.18, H2) El bote o el muelle: un click (sin arrastrar) invita a la que está de visita a dar una vuelta.
@@ -2396,12 +2429,13 @@
       else if (this.pan) cur = this.pan.moved ? 'move' : '';
       else if (e && e.pointerType === 'mouse' && e.target === c && this.cam
         && (this.petAt(x, y) || this.toyAtPoint(x, y) || this.bedAtPoint(x, y))) cur = 'grab';
-      else if (e && e.pointerType === 'mouse' && e.target === c && this.cam && (this.terminalAtPoint(x, y) || this.trailAtPoint(x, y) || this.boatAtPoint(x, y))) cur = 'pointer'; // (v1.17, v1.18)
+      else if (e && e.pointerType === 'mouse' && e.target === c && this.cam && (this.terminalAtPoint(x, y) || this.trailAtPoint(x, y) || this.boatAtPoint(x, y) || this.coreAtPoint(x, y))) cur = 'pointer'; // (v1.17, v1.18)
       if (c.style.cursor !== cur) c.style.cursor = cur;
       // (v1.18) El sendero bajo el mouse muestra a dónde lleva.
       const mouse = e && e.pointerType === 'mouse' && e.target === c && !this.pan && !this.drag;
       const hover = mouse ? this.trailAtPoint(x, y) : null;
       if (hover !== (this.trailHover || null)) { this.trailHover = hover; if (this.engine) this.engine.requestRender(); }
+      if (nexusCore() && nexusCore().setHover(mouse && this.cam && this.coreAtPoint(x, y)) && this.engine) this.engine.requestRender(); // (v1.22)
       // (v1.20.1) Y la terminal bajo el mouse se enciende un poco y dice a dónde lleva.
       const th = mouse && this.cam ? this.terminalAtPoint(x, y) : null, area = th ? th.area : null;
       if (area !== (this.termHover || null)) { this.termHover = area; if (this.engine) this.engine.requestRender(); }
@@ -2467,7 +2501,9 @@
         const term = !this.pan.moved && this.pan.terminal; // (v1.17) click en una terminal: su panel
         const trail = !this.pan.moved && this.pan.trail; // (v1.18) click en un sendero: a la otra sección
         const boat = !this.pan.moved && this.pan.boat; // (v1.18, H2) click en el bote o el muelle: un paseo
+        const core = !this.pan.moved && this.pan.core; // (v1.22)
         this.pan = null;
+        if (core) nexusCore().click(this);
         if (term) { if (this.termPanel && this.termArea === term.area) this.closeTerminal(); else this.openTerminal(term); }
         if (trail) this.goSection(trail.to);
         if (boat) this.rideBoat();
@@ -2481,6 +2517,7 @@
       const v = d.view;
       v.held = false;
       if (d.moved) {
+        const onCore = this.coreAtPoint((v.agent.x - this.camX) * VIEW_SCALE, (v.agent.y - this.camY) * VIEW_SCALE); // (v1.22)
         // Soltada sobre agua, roca, cabaña…: queda en el punto transitable más cercano.
         const p = this.nav.snap(v.agent.x, v.agent.y);
         Object.assign(v.agent, { x: p.x, y: p.y, zone: p.zone, path: [] });
@@ -2491,6 +2528,7 @@
         v.nextWalkAt = now + rand(...PAUSE_MS);
         // (v1.20.3) Soltada junto al monumento del bosque: va a tocarlo (petBehavior.petLanded).
         if (land !== 'bed' && this.brain && this.brain.petLanded) this.brain.petLanded(v, [...this.views.values()], now);
+        if (onCore) nexusCore().request(this, v.pet.id); // (v1.22) soltarla en la plataforma abre el Núcleo de Evolución
       } else {
         // Click: la elige y abre su detalle.
         this.GS.setActivePet(v.pet.id, this.farm);
@@ -2501,6 +2539,8 @@
 
     onKeyDown(e) {
       this.touch();
+      if (e.code === 'Escape' && nexusCore() && nexusCore().escape()) return; // (v1.22)
+      if (nexusCore() && (nexusCore().holdsFocus() || nexusCore().animating())) return; // Enter en su panel, o a mitad de la animación
       if (this.basketPanel && e.code === 'Escape') { this.closeBasket(); return; } // (v1.16)
       if (this.termPanel && e.code === 'Escape') { this.closeTerminal(); return; } // (v1.17)
       if (this.basketPanel && this.basketPanel.contains(document.activeElement)) return; // Enter en un botón del panel
@@ -2582,6 +2622,7 @@
       this.syncShared(views, now); // (v1.12) antes del comportamiento: una acción en curso manda
       this.brain.update(views, now, dt);
       this.updateBoat(views, now); // (v1.18, H2) la pasajera del bote, después del cerebro y antes de la cámara
+      if (nexusCore()) nexusCore().update(now); // (v1.22) la que usa el Núcleo de Evolución
       this.updateDepartures(now); // (v1.19) las que tocaron su salida se van
       this.ghosts = (this.ghosts || []).filter((g) => now < g.start + WARP.ms);
       const warping = this.ghosts.length > 0 || views.some((v) => v.warpIn != null && now - v.warpIn < WARP.ms);
@@ -2593,7 +2634,7 @@
       this.viewW = width / VIEW_SCALE; this.viewH = height / VIEW_SCALE; // px del mapa a la vista
       const light = this.world ? this.world.light() : null;
       // (v1.8) Microeventos: con la cámara ya ubicada, para que aparezcan donde se está mirando.
-      this.events.update(now, { night: light ? light.night : 0, view: { camX: this.camX, camY: this.camY, w: this.viewW, h: this.viewH }, pets: views.map((v) => v.agent) });
+      if (this.map.wildlife !== false) this.events.update(now, { night: light ? light.night : 0, view: { camX: this.camX, camY: this.camY, w: this.viewW, h: this.viewH }, pets: views.map((v) => v.agent) });
       // Sólo informa la posición: el volumen del agua lo ajusta el audio por su cuenta.
       // (v1.18) El agua es la del lugar (setPlace al entrar): las cascadas en casa, el río en el bosque.
       if (window.audioManager) window.audioManager.setListener(this.camX + width / VIEW_SCALE / 2, this.camY + height / VIEW_SCALE / 2);
@@ -2607,21 +2648,26 @@
       const anomalySeen = anomaly && anomaly.x > this.camX - 20 && anomaly.x < this.camX + this.viewW + 20 && anomaly.y > this.camY - 10 && anomaly.y < this.camY + this.viewH + 30;
       const termBusy = !!(this.termShow || this.transition) || !!(window.ForestAttractions && window.ForestAttractions.busy(this.attractions, now)); // (v1.17; v1.18 el monumento encendido)
       const swarmSeen = !!(window.ForestAttractions && this.map.swarm && window.ForestAttractions.swarmVisible(this.map.swarm, { camX: this.camX, camY: this.camY, scale: VIEW_SCALE, width, height }, light)); // (v1.18)
-      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving || toysBusy || discBusy || termBusy || warping ? MOVING_FPS
-        : this.effects.list.length || this.events.list.length || pressing || anomalySeen || swarmSeen || this.termsSeen(now) ? EFFECTS_FPS : null;
+      this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving || toysBusy || discBusy || termBusy || warping || (nexusCore() && nexusCore().animating()) ? MOVING_FPS
+        : this.effects.list.length || this.events.list.length || pressing || anomalySeen || swarmSeen || this.termsSeen(now) || (this.map.fx && window.NexusAmbience && !window.NexusAmbience.reduced()) ? EFFECTS_FPS : null;
       // Capas (v1.6): el mundo se tiñe con la luz del momento; las señales para el jugador (marca de
       // la elegida, popó, íconos, avisos) y las luces (ventanas, luciérnagas) van sin teñir.
       //   fondo + agua/bandera → mariposas → tinte → ventanas → suelo → mascotas (teñidas aparte)
       //   → luciérnagas → debug → íconos y avisos
       // (v1.18) anchors: el pasto del lugar para mariposas y luciérnagas (en casa, las de FarmAmbient).
       const A = window.FarmAmbient, view = { camX: this.camX, camY: this.camY, scale: VIEW_SCALE, width, height, anchors: this.isMainFarm() ? null : this.map.fireflies };
-      ctx.drawImage(this.bg, this.camX, this.camY, width / VIEW_SCALE, height / VIEW_SCALE, 0, 0, width, height);
+      const bk = this.map.imageScale || 1; // (v1.22) un fondo con más resolución que el mapa
+      ctx.drawImage(this.bg, this.camX * bk, this.camY * bk, (width / VIEW_SCALE) * bk, (height / VIEW_SCALE) * bk, 0, 0, width, height);
+      const N = this.map.fx ? window.NexusAmbience : null, core = N && nexusCore(); // (v1.22) el Nexo Digital
+      if (N) N.drawOverlay(ctx, this.map, view);
       const home = this.isMainFarm(); // (v1.20) la DigiFarm: sus cascadas, bandera y ventanas
       if (home) A.draw(ctx, now, view); // (v1.17) bandera y cascadas: sólo existen en la granja
       else { this.drawFlag(ctx, now, view); A.drawRipples(ctx, now, view, this.map.waterRipples, this.map.waterColors); } // (v1.20) la bandera de la Pradera; (v1.20.1) las ondas de su agua
       if (home || view.anchors) A.drawButterflies(ctx, now, view, light); // (v1.18) en el bosque, sobre su pasto
       const tinted = A.tint(ctx, width, height, light);
       if (home) A.drawWindows(ctx, view, light);
+      if (N) N.draw(ctx, this.map, this.bg, now, view, core ? core.power(now) : 0); // (v1.22) sus luces, sin teñir
+      if (core) core.drawGround(ctx, this.map, now, view);
 
       // Profundidad: se dibuja de atrás (pies más arriba) hacia adelante.
       const sorted = views.slice().sort((a, b) => a.agent.y - b.agent.y);
@@ -2714,6 +2760,7 @@
           if (k < 1) { this.drawWarp(sctx, v.sheet, d, k, false, now, view, v.agent); continue; }
           v.warpIn = null;
         }
+        if (core && core.morphing(v)) { core.drawPet(sctx, v, d, now); continue; } // (v1.22)
         sctx.save();
         if (v.pet.dead) { sctx.filter = 'grayscale(1)'; sctx.globalAlpha = 0.6; }
         if (d.flip) { sctx.translate(d.x * 2 + d.w, 0); sctx.scale(-1, 1); }
@@ -2726,6 +2773,7 @@
       if (FA) { FA.drawLights(ctx, this.attractions, now, view); FA.drawSwarm(ctx, this.map.swarm, now, view, light); } // (v1.18) sin teñir
       if (window.FarmToys && window.FarmToys.drawLights) window.FarmToys.drawLights(ctx, this.toys, now, view, { night: light ? light.night : 0 }); // (v1.18) burbujas, chispas y la linterna
       this.events.draw(ctx, now, view, light); // (v1.8) mariposa curiosa (vuela por encima) y luciérnagas
+      if (core) core.drawParticles(ctx, this.map, now, view); // (v1.22)
       this.drawTrails(ctx, now); // (v1.18)
       this.drawTermLabel(ctx); // (v1.20.1) a dónde lleva la terminal bajo el mouse
       if (window.farmDebug) this.drawNavDebug(ctx);

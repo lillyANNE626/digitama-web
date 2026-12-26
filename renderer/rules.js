@@ -25,13 +25,15 @@
   const egg = (baby) => ({ stage: "Digitama", egg: true, ageMin: 3, branches: [{ to: baby }] });
   const babyI = (next) => ({ stage: "Baby I", ageMin: 60, branches: [{ to: next }] });
   const babyII = (next) => ({ stage: "Baby II", ageMin: 120, branches: [{ to: next }] });
+  // Rama con un máximo de errores de cuidado. maxMistakes lo deja a la vista (v1.22: el Nexo Digital dice qué falta).
+  const care = (to, max) => ({ to, maxMistakes: max, if: (s) => s.careMistakes <= max });
   const rookie = (next) => ({
     stage: "Rookie",
     ageMin: 1440,
-    branches: [{ to: next, if: (s) => s.careMistakes <= 3 }, { to: "numemon" }],
+    branches: [care(next, 3), { to: "numemon" }],
   });
-  const champion = (next) => ({ stage: "Champion", ageMin: 2880, branches: [{ to: next, if: (s) => s.careMistakes <= 2 }] });
-  const ultimate = (next) => ({ stage: "Ultimate", ageMin: 4320, branches: [{ to: next, if: (s) => s.careMistakes <= 1 }] });
+  const champion = (next) => ({ stage: "Champion", ageMin: 2880, branches: [care(next, 2)] });
+  const ultimate = (next) => ({ stage: "Ultimate", ageMin: 4320, branches: [care(next, 1)] });
   const mega = () => ({ stage: "Mega" });
   const named = (rule, name) => Object.assign(rule, { name });
 

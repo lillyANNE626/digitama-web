@@ -802,6 +802,7 @@
     function spotTaken(slot, poi, v, views) {
       // (v1.11) Una cama que alguien está moviendo no se elige como destino (ver farmScreen: bed drag).
       if (slot.mat && slot.mat.moving) return true;
+      if (slot.reserved) return false; // (v1.22) el núcleo: lo reserva su sesión (world/evolutionCore.js), que corre a las demás
       // (v1.16) La anomalía: una sola mascota la investiga; desaparecida o ya reconstruyéndose, no se elige.
       if (poi.anomaly && (!anomaly || anomaly.busy || views.some((o) => o !== v && o.behavior && o.behavior.visit && o.behavior.visit.poi === poi))) return true;
       // (v1.14) Un juguete agarrado, rodando o (pelota, muñeco) en uso por otra no se elige.
