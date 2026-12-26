@@ -495,12 +495,12 @@
       else {
         // (v1.20) En la Granja Pradera no se materializa nada: la de la DigiFarm siempre, la del bosque si está abierto.
         const h = H.ensure(this.farm), show = this.termShow, main = this.isMainFarm();
-        const has = (d) => (main ? h.shown.includes(d.area) : d.area === 'home' || H.unlocked(this.farm, d.area));
+        const has = (d) => (main ? h.shown.includes(d.milestone || d.area) : d.area === 'home' || H.unlocked(this.farm, d.area));
         this.terms = defs.filter((d) => has(d) || (show && show.area === d.area))
           .map((d) => Object.assign({}, d, show && show.area === d.area ? { appear: show.appear, bornAt: show.start } : {}));
         if (main && !show && this.active && this.ready && this.bg && !this.offscreen) {
-          const next = H.pendingShow(this.farm).find((a) => defs.some((d) => d.area === a));
-          if (next) this.showTerminal(defs.find((d) => d.area === next), now);
+          const next = H.pendingShow(this.farm).find((a) => defs.some((d) => (d.milestone || d.area) === a));
+          if (next) this.showTerminal(defs.find((d) => (d.milestone || d.area) === next), now);
         }
       }
       this.brain.setTerminals(W.pois(this.terms.filter((t) => !t.appear), this.nav));
@@ -525,7 +525,7 @@
     // están cerca. El hito ya está guardado; esto es sólo cómo se ve.
     showTerminal(def, now) {
       const H = window.Horizons, W = window.WorldTerminals, D = window.FarmDiscovery, S = W.SHOW;
-      if (!H.markShown(this.farm, def.area)) return;
+      if (!H.markShown(this.farm, def.milestone || def.area)) return;
       if (this.GS) this.GS.saveFarm(this.farm);
       const fxAt = now + S.anomalyMs;
       this.termShow = { area: def.area, start: now, fxAt, appear: { start: fxAt, reveal: fxAt + S.fxMs * S.reveal, until: fxAt + S.fxMs } };

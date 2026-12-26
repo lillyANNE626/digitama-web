@@ -140,7 +140,9 @@
     const h = H(), from = h.homeOf(petOf(farm, petId)), r = h.startTravel(farm, petId, area, opts);
     if (!r.ok) return false;
     const t = h.awayOf(farm, petId);
-    const first = h.sectionsOf(area)[0], p = h.isFarm(area) ? homeSpot(from, area, farm, petId) : first ? arrivalIn(farm, first, null, petId) : null;
+    const cm = !h.isFarm(area) && h.viaOf(area) !== area ? crossMap(area) : null; // (v1.22.1) directo al Nexo: al puente
+    const there = cm ? h.awayIds(farm).filter((id) => id !== petId).map((id) => h.awayOf(farm, id)).filter((o) => o.area === area && Number.isFinite(o.x)) : [];
+    const first = h.sectionsOf(area)[0], p = cm ? termSpot(cm, h.viaOf(area), there) : h.isFarm(area) ? homeSpot(from, area, farm, petId) : first ? arrivalIn(farm, first, null, petId) : null;
     if (p) Object.assign(t, { x: p.x, y: p.y, zone: p.zone });
     return true;
   }

@@ -22,7 +22,8 @@
     // Granja de la Frontera (Ultimate): detrás de la cabaña, sobre el pasto entre el acantilado y la cerca.
     { area: 'frontier_farm', x: 694, y: 158, zone: 'pradera' },
     // Destino especial (Mega): la cima, lejos de la llegada de la rampa R1.
-    { area: 'special', x: 98, y: 56, zone: 'cima' }
+    // (v1.22.1) Lleva directo al Nexo Digital. milestone: el hito guardado con el que aparece (el del Mega, 'special').
+    { area: 'digital_nexus', milestone: 'special', x: 98, y: 56, zone: 'cima' }
   ];
   const TERMINAL_FOOT = [10, 5]; // ancho y alto del pie (px del mapa), centrado en x y con la base en y
   window.FARM_MAP = {
