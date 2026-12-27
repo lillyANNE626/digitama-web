@@ -33,7 +33,7 @@
     let context = {};
     let running = false;
     let paused = false;
-    let timerId = null, timerHost = window;
+    let timerId = null, timerHost = window, due = 0;
     let lastInteraction = 0;
 
     // Coordenadas del canvas en px de CSS. En el navegador la ventana puede estar escalada
@@ -73,8 +73,12 @@
       if (!paused && current && current.render) {
         current.render(ctx, { width, height, now: performance.now() });
       }
+      // (v1.22.3) El próximo cuadro se cuenta desde cuándo tocaba éste, no desde cuándo salió: lo que se atrasa el reloj del
+      // sistema (en Windows, hasta 16 ms) no se acumula y el ritmo es el pedido.
+      const at = performance.now(), delay = nextDelay();
+      due = (at >= due && at - due < delay ? due : at) + delay;
       timerHost = clock();
-      timerId = timerHost.setTimeout(frame, nextDelay());
+      timerId = timerHost.setTimeout(frame, Math.max(0, due - at));
     }
 
     function requestRender() {

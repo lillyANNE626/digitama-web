@@ -177,6 +177,7 @@
       if (window.WorldTerminals) window.WorldTerminals.load(window.loadImage, window.location.href); // (v1.17) sin esperar
       if (window.audioManager && window.audioManager.setPlace) window.audioManager.setPlace(this.isMainFarm() ? null : (this.map.ambient || { water: [] })); // (v1.18; v1.20 la Pradera, su agua)
       if (window.NexusAmbience) window.NexusAmbience.load(this.map, window.loadImage, window.location.href, () => engine.requestRender()); // (v1.22)
+      if (window.MapIdle) window.MapIdle.load(this.map, window.loadImage, window.location.href); // (v1.22.3)
       const bg = await window.loadImage(new URL(`../assets/${this.map.image}`, window.location.href).href);
       if (this.token !== token) return;
       this.bg = bg;
@@ -2649,7 +2650,10 @@
       const termBusy = !!(this.termShow || this.transition) || !!(window.ForestAttractions && window.ForestAttractions.busy(this.attractions, now)); // (v1.17; v1.18 el monumento encendido)
       const swarmSeen = !!(window.ForestAttractions && this.map.swarm && window.ForestAttractions.swarmVisible(this.map.swarm, { camX: this.camX, camY: this.camY, scale: VIEW_SCALE, width, height }, light)); // (v1.18)
       this.fps = views.some((v) => v.walking || v.acting || v.celebrating || v.fly) || camMoving || toysBusy || discBusy || termBusy || warping || (nexusCore() && nexusCore().animating()) ? MOVING_FPS
-        : this.effects.list.length || this.events.list.length || pressing || anomalySeen || swarmSeen || this.termsSeen(now) || (this.map.fx && window.NexusAmbience && !window.NexusAmbience.reduced()) ? EFFECTS_FPS : null;
+        : this.effects.list.length || this.events.list.length || pressing || anomalySeen || swarmSeen || this.termsSeen(now) ? EFFECTS_FPS : null;
+      // (v1.22.3) El fondo en reposo pide lo justo para verse fluido.
+      const idleFps = Math.max(window.NexusAmbience ? window.NexusAmbience.fps(this.map) : 0, window.MapIdle ? window.MapIdle.fps(this.map) : 0);
+      if (idleFps > (this.fps || 0)) this.fps = idleFps;
       // Capas (v1.6): el mundo se tiñe con la luz del momento; las señales para el jugador (marca de
       // la elegida, popó, íconos, avisos) y las luces (ventanas, luciérnagas) van sin teñir.
       //   fondo + agua/bandera → mariposas → tinte → ventanas → suelo → mascotas (teñidas aparte)
@@ -2659,7 +2663,7 @@
       const bk = this.map.imageScale || 1; // (v1.22) un fondo con más resolución que el mapa
       ctx.drawImage(this.bg, this.camX * bk, this.camY * bk, (width / VIEW_SCALE) * bk, (height / VIEW_SCALE) * bk, 0, 0, width, height);
       const N = this.map.fx ? window.NexusAmbience : null, core = N && nexusCore(); // (v1.22) el Nexo Digital
-      if (window.MapIdle) window.MapIdle.draw(ctx, this.map, this.bg, now, view, light); // (v1.22.2) viento, agua y nubes
+      if (window.MapIdle) window.MapIdle.draw(ctx, this.map, now, view, light); // (v1.22.2) viento, agua y nubes
       if (N) N.drawOverlay(ctx, this.map, view);
       const home = this.isMainFarm(); // (v1.20) la DigiFarm: sus cascadas, bandera y ventanas
       if (home) A.draw(ctx, now, view); // (v1.17) bandera y cascadas: sólo existen en la granja
@@ -2667,7 +2671,7 @@
       if (home || view.anchors) A.drawButterflies(ctx, now, view, light); // (v1.18) en el bosque, sobre su pasto
       const tinted = A.tint(ctx, width, height, light);
       if (home) A.drawWindows(ctx, view, light);
-      if (N) N.draw(ctx, this.map, this.bg, now, view, core ? core.power(now) : 0); // (v1.22) sus luces, sin teñir
+      if (N) N.draw(ctx, this.map, now, view, core ? core.power(now) : 0); // (v1.22) sus luces, sin teñir
       if (core) core.drawGround(ctx, this.map, now, view);
 
       // Profundidad: se dibuja de atrás (pies más arriba) hacia adelante.

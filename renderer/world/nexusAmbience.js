@@ -1,87 +1,38 @@
 // Ambiente del Nexo Digital (v1.22): lo que late en el fondo, sin animar el fondo.
 //
-// Cada luz es el propio dibujo: se recorta del fondo una sola vez, dejando sólo sus píxeles de color (mint, el violeta de
-// los cristales, los leds de los servidores), y se suma encima con un brillo que va y viene. Así siempre queda alineada
-// píxel a píxel y no hay resplandores ajenos al arte. Más unos pocos cuadraditos: datos que suben de los cristales, un
-// pulso que corre por las líneas del piso y datos flotando en el vacío.
+// (v1.22.3) Cada luz es un objeto entero del propio dibujo, con un halo suave, ya recortado en una hoja
+// (sprites/world/nexus_lights.png, tools/art/nexus-lights.py) que se suma encima: alineada píxel a píxel y sin leer ni
+// enmascarar nada acá. Las mueve un solo pulso, que sale del núcleo y cruza todo el lugar: cada luz sube cuando le llega y
+// las líneas del vacío se encienden a su paso (nexus_lines.png). Todo es función continua del `now`.
 //
 // Sólo se llama mientras se mira el lugar (screens/farmScreen.js). Con movimiento reducido no se dibuja nada de esto.
 (function () {
-  const TESTS = {
-    mint: (r, g, b) => g > 120 && g - r > 60 && g - b > -30,
-    violet: (r, g, b) => r - g > 25 && b - g > 50 && r > 120,
-    led: (r, g, b) => (g > 120 && g - r > 60) || (r > 170 && g < 100 && b < 100),
-    cyan: (r, g, b) => g > 170 && b > 170 && r < 200,
-    circuit: (r, g, b) => b > 140 && r < 120 && g > 60 && b > g,
-    gem: (r, g, b) => Math.max(r, g, b) > 140 && Math.max(r, g, b) - Math.min(r, g, b) > 85
-  };
-  const cache = new WeakMap(); // fondo → { clave del rectángulo → canvas con sólo sus píxeles de luz }
-
   const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   const reduced = () => !!(reducedQuery && reducedQuery.matches);
+  const FPS = 30;
 
-  function glowOf(bg, k, rect, test) {
-    let m = cache.get(bg);
-    if (!m) cache.set(bg, (m = {}));
-    const key = test + rect.join();
-    if (key in m) return m[key];
-    m[key] = null;
-    try {
-      const [x, y, w, h] = rect.map((n) => n * k), c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(bg, x, y, w, h, 0, 0, w, h);
-      const d = g.getImageData(0, 0, w, h), p = d.data;
-      for (let i = 0; i < p.length; i += 4) if (!TESTS[test](p[i], p[i + 1], p[i + 2])) p[i + 3] = 0;
-      g.putImageData(d, 0, 0);
-      m[key] = c;
-    } catch { /* sin acceso a los píxeles: esa luz queda quieta */ }
-    return m[key];
-  }
-
-  // (v1.22.2) El vacío: sólo las líneas de sus hexágonos y sus circuitos (lo que tiene fondo oscuro a los dos lados), y unos
-  // lugares libres por donde suben datos.
-  const voids = new WeakMap();
-  function voidOf(bg, k) {
-    if (voids.has(bg)) return voids.get(bg);
-    let v = null;
-    try {
-      const w = bg.width, h = bg.height, c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(bg, 0, 0);
-      const d = g.getImageData(0, 0, w, h), p = d.data, dark = new Uint8Array(w * h), free = [];
-      for (let i = 0; i < dark.length; i++) dark[i] = p[i * 4] < 45 && p[i * 4 + 1] < 35 && p[i * 4 + 2] > 45 && p[i * 4 + 2] < 130 ? 1 : 0;
-      const at = (x, y) => x < 0 || y < 0 || x >= w || y >= h || dark[y * w + x];
-      const R = 4 * k;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        if (dark[i] || !((at(x - R, y) && at(x + R, y)) || (at(x, y - R) && at(x, y + R)))) p[i * 4 + 3] = 0;
-        else { p[i * 4] = 70; p[i * 4 + 1] = 250; p[i * 4 + 2] = 255; } // el pulso es cian: las líneas ya son casi blancas
-      }
-      g.putImageData(d, 0, 0);
-      for (let n = 0; n < 900 && free.length < 26; n++) {
-        const x = Math.floor(hash(n) * w), y = Math.floor(hash(n + 0.5) * h);
-        let ok = true;
-        for (let q = 0; q <= 34 && ok; q += 2) ok = !!at(x, y - q * k);
-        if (ok) free.push([x / k, y / k]);
-      }
-      v = { mask: c, free };
-    } catch { /* sin acceso a los píxeles: el vacío queda quieto */ }
-    voids.set(bg, v);
-    return v;
-  }
+  // El pulso, en px del mapa: nace y muere fuera de alcance, así el ciclo cierra sin salto. flat: aplastado como el piso.
+  const PULSE = { ms: 7500, from: -170, to: 760, wide: 85, flat: 0.75 };
+  // Cada tipo: cuánto brilla siempre, cuánto respira y cuánto suma el pulso.
+  const LIGHT = {
+    lamp: [0.12, 0.2, 0.6], strip: [0.1, 0.25, 0.65], tree: [0.1, 0.25, 0.65], crystal: [0.15, 0.4, 0.4], circuit: [0.08, 0.3, 0.62],
+    led: [0.1, 0.7, 0.2], core: [0.2, 0.25, 0.55], gem: [0, 0, 0.35]
+  };
 
   const hash = (n) => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
   const wave = (now, ms, phase) => 0.5 + 0.5 * Math.sin((now / ms + phase) * Math.PI * 2);
+  const bell = (d) => Math.exp(-d * d);
 
-  // Lo que se agregó al arte (los escalones): parte del fondo, se tiñe con él.
+  // Las hojas de luces y lo que se agregó al arte (los escalones: parte del fondo, se tiñen con él).
   const imgs = {};
   function load(map, loadImage, base, done) {
-    const src = map.overlay && map.overlay.src;
-    if (!src || src in imgs || !loadImage) return;
-    imgs[src] = null;
-    loadImage(new URL(`../assets/${src}`, base).href).then((i) => { imgs[src] = i; if (done) done(); }).catch(() => { delete imgs[src]; });
+    if (!map.fx || !loadImage) return;
+    const L = window.NEXUS_LIGHTS;
+    for (const src of [map.overlay && map.overlay.src, L && L.sheet, L && L.lines]) {
+      if (!src || src in imgs) continue;
+      imgs[src] = null;
+      loadImage(new URL(`../assets/${src}`, base).href).then((i) => { imgs[src] = i; if (done) done(); }).catch(() => { delete imgs[src]; });
+    }
   }
   function drawOverlay(ctx, map, view) {
     const o = map.overlay, img = o && imgs[o.src];
@@ -90,75 +41,89 @@
     for (const p of o.parts) ctx.drawImage(img, p.sx, p.sy, p.w, p.h, Math.round((p.x - view.camX) * view.scale), Math.round((p.y - view.camY) * view.scale), p.w * k, p.h * k);
   }
 
+  // Las líneas del vacío que toca el pulso: un anillo con bordes que se pierden, recortado por la máscara. Se arma en un
+  // canvas del tamaño de la vista, reutilizado.
+  let layer = null;
+  function drawRing(ctx, img, map, view, k, R) {
+    const { width: W, height: H, scale: s } = view, c = map.core.center, r1 = R + PULSE.wide * 1.7, r0 = Math.max(0, R - PULSE.wide * 1.7);
+    if (r1 < 60) return; // todavía debajo de la plaza
+    const cx = (c.x - view.camX) * s, cy = (c.y - view.camY) * s;
+    // Ninguna esquina de la vista alcanza el borde de adentro: ya pasó.
+    if (Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy) / PULSE.flat) < r0 * s) return;
+    if (!layer) layer = document.createElement('canvas');
+    if (layer.width !== W || layer.height !== H) { layer.width = W; layer.height = H; }
+    const g = layer.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'copy';
+    g.drawImage(img, view.camX * k, view.camY * k, (W / s) * k, (H / s) * k, 0, 0, W, H);
+    g.globalCompositeOperation = 'destination-in';
+    g.setTransform(1, 0, 0, PULSE.flat, cx, cy);
+    const grad = g.createRadialGradient(0, 0, r0 * s, 0, 0, r1 * s);
+    for (let i = 0; i <= 10; i++) { const r = r0 + (r1 - r0) * i / 10, edge = i === 10 || (i === 0 && r0 > 0); grad.addColorStop(i / 10, `rgba(0,0,0,${edge ? 0 : bell((r - R) / (PULSE.wide * 0.8)).toFixed(3)})`); }
+    g.fillStyle = grad;
+    g.fillRect(-cx, -cy / PULSE.flat, W, H / PULSE.flat);
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(layer, 0, 0, W, H);
+  }
+
   // power: 0 … 1, cuánto está encendido el núcleo (el mouse encima, en uso, una transformación).
-  function draw(ctx, map, bg, now, view, power) {
-    const F = map.fx;
-    if (!F || reduced()) return;
-    const s = view.scale, k = map.imageScale || 1;
+  function draw(ctx, map, now, view, power) {
+    const F = map.fx, L = window.NEXUS_LIGHTS, sheet = L && imgs[L.sheet], lines = L && imgs[L.lines];
+    if (!F || !sheet || reduced()) return;
+    const s = view.scale, k = map.imageScale || 1, q = s / k;
     const sx = (x) => Math.round((x - view.camX) * s), sy = (y) => Math.round((y - view.camY) * s);
-    const seen = (x, y, w, h) => sx(x) < view.width && sy(y) < view.height && sx(x + w) > 0 && sy(y + h) > 0;
-    const light = (rect, test, alpha) => {
-      if (alpha <= 0.02 || !seen(...rect)) return;
-      const c = glowOf(bg, k, rect, test);
-      if (!c) return;
-      ctx.globalAlpha = Math.min(1, alpha);
-      ctx.drawImage(c, sx(rect[0]), sy(rect[1]), rect[2] * s, rect[3] * s);
+    const dot = (x, y, px, color, alpha) => {
+      const X = sx(x), Y = sy(y);
+      if (alpha < 0.02 || X < -px || Y < -px || X > view.width || Y > view.height) return;
+      ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fillRect(X, Y, px, px);
     };
-    const dot = (x, y, px, color, alpha) => { if (alpha > 0.02 && seen(x, y, 2, 2)) { ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fillRect(sx(x), sy(y), px, px); } };
+    const R = PULSE.from + (PULSE.to - PULSE.from) * ((now / PULSE.ms) % 1);
     ctx.save();
+    if (lines) drawRing(ctx, lines, map, view, k, R);
+
     ctx.globalCompositeOperation = 'lighter';
-    F.mint.forEach((r, i) => light(r, 'mint', 0.6 * wave(now, 4200, hash(i))));
-    F.servers.forEach((r, i) => light(r, 'led', hash(Math.floor(now / 450 + hash(i) * 9) * 7 + i) > 0.5 ? 0.7 : 0));
-    // Un árbol destella cada tanto, un momento.
-    F.trees.forEach((r, i) => { const t = (now / 5000 + hash(i + 40)) % 1; light(r, 'mint', t < 0.3 ? 0.8 * Math.sin((t / 0.3) * Math.PI) : 0); });
-    F.crystals.forEach((r, i) => light(r, 'violet', 0.55 * wave(now, 4600, hash(i + 80))));
-    // (v1.22.2) Las gemas del núcleo se encienden por turnos; los circuitos del vacío laten.
-    F.gems.forEach((r, i) => { const t = (now / 1100 - i + 4000) % 4; light(r, 'gem', 0.9 * power + (t < 1.4 ? 0.8 * Math.sin((t / 1.4) * Math.PI) : 0)); });
-    F.circuits.forEach((r, i) => light(r, 'circuit', 0.75 * wave(now, 3800, hash(i + 30))));
-    // Un pulso sale del núcleo cada tanto y recorre los hexágonos hacia afuera.
-    const V = voidOf(bg, k), c0 = map.core.center;
-    if (V) {
-      const R = ((now / 6500) % 1) * 580 + 100; // el más chico de los cuatro anillos no baja de 0
-      for (let n = 0; n < 4; n++) {
-        const r = R - n * 22;
-        ctx.save();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.beginPath();
-        ctx.ellipse(sx(c0.x), sy(c0.y), r * s, r * 0.75 * s, 0, 0, Math.PI * 2);
-        ctx.ellipse(sx(c0.x), sy(c0.y), (r - 22) * s, (r - 22) * 0.75 * s, 0, 0, Math.PI * 2);
-        ctx.clip('evenodd');
-        ctx.globalAlpha = [0.95, 0.65, 0.4, 0.2][n];
-        ctx.drawImage(V.mask, view.camX * k, view.camY * k, (view.width / s) * k, (view.height / s) * k, 0, 0, view.width, view.height);
-        ctx.restore();
-      }
+    let gem = 0;
+    for (let i = 0; i < L.items.length; i++) {
+      const [kind, ax, ay, w, h, x, y, far] = L.items[i];
+      // Las gemas, por turnos, cada una fundida con la que sigue.
+      const turn = kind === 'gem' ? wave(now, 5600, gem++ / 4) : 0;
+      const X = sx(x / k), Y = sy(y / k);
+      if (X >= view.width || Y >= view.height || X + w * q <= 0 || Y + h * q <= 0) continue;
+      const [base, breath, pulse] = LIGHT[kind];
+      let a = base + breath * wave(now, 3600 + 2600 * hash(i), hash(i + 30)) + pulse * bell((far / k - R) / PULSE.wide) + 0.6 * turn * turn;
+      if (kind === 'core' || kind === 'gem') a += 0.6 * power;
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.drawImage(sheet, ax, ay, w, h, X, Y, w * q, h * q);
     }
-    F.core.forEach((r, i) => light(r, 'mint', 0.12 + 0.18 * wave(now, 4200, i * 0.5) + 0.5 * power));
-    light(F.screen, 'cyan', 0.1 + 0.2 * wave(now, 2600, 0) + 0.4 * power);
+
     ctx.globalCompositeOperation = 'source-over';
+    // Chispas de los cristales.
     F.crystals.forEach(([x, y, w], i) => {
       for (let n = 0; n < 2; n++) {
-        const t = (now / 4800 + hash(i * 5 + n)) % 1;
-        dot(x + 4 + (w - 8) * hash(i * 9 + n + Math.floor(now / 4800 + hash(i * 5 + n))), y + 6 - 20 * t, s, n ? '#f3d9ff' : '#c78bff', 0.8 * Math.sin(t * Math.PI));
+        const u = now / 4800 + hash(i * 5 + n), t = u % 1;
+        dot(x + 4 + (w - 8) * hash(i * 9 + n + Math.floor(u)), y + 6 - 20 * t, s, n ? '#f3d9ff' : '#c78bff', 0.8 * Math.sin(t * Math.PI));
       }
     });
+    // Datos por las líneas del piso.
     F.lines.forEach(([a, b], i) => {
-      const t = ((now / 7000 + hash(i + 20)) % 1) / 0.25;
-      for (let n = 0; n < 4 && t <= 1.1; n++) {
-        const u = t - n * 0.03;
-        if (u >= 0 && u <= 1) dot(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, s, '#5ff0ff', 0.9 - n * 0.22);
+      const t = ((now / 7000 + hash(i + 20)) % 1) / 0.3;
+      for (let n = 0; n < 6; n++) {
+        const u = t - n * 0.02;
+        if (u > 0 && u < 1) dot(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, s, '#5ff0ff', Math.sin(u * Math.PI) * (0.9 - n * 0.15));
       }
     });
-    // (v1.22.2) Datos que suben por el vacío, con su estela.
-    if (V) V.free.forEach(([x, y], i) => {
-      const t = (now / (3200 + 2600 * hash(i + 5)) + hash(i + 9)) % 1;
-      for (let n = 0; n < 4; n++) dot(x, y - Math.round(30 * t) + n * 3, n > 1 ? s : s * 2, i % 3 ? '#4fb4ff' : '#5ff0d0', Math.sin(t * Math.PI) * (0.9 - n * 0.22));
+    // Datos que suben por el vacío, con su estela, y otros a la deriva.
+    L.free.forEach(([x, y], i) => {
+      const t = (now / (3600 + 2600 * hash(i + 5)) + hash(i + 9)) % 1, up = Math.sin(t * Math.PI);
+      for (let n = 0; n < 4; n++) dot(x / k, y / k - 30 * t + n * 3, n > 1 ? s : s * 2, i % 3 ? '#4fb4ff' : '#5ff0d0', up * (0.9 - n * 0.22));
     });
     F.motes.forEach(([x, y], i) => {
-      const p = hash(i + 60), px = x + 7 * Math.sin(now / 5200 + p * 9), py = y + 5 * Math.cos(now / 4300 + p * 7);
-      dot(px, py, s * (p > 0.5 ? 2 : 1), p > 0.5 ? '#3aa0ff' : '#7ff6ff', 0.25 + 0.45 * wave(now, 5000, p));
+      const p = hash(i + 60);
+      dot(x + 7 * Math.sin(now / 5200 + p * 9), y + 5 * Math.cos(now / 4300 + p * 7), s * (p > 0.5 ? 2 : 1), p > 0.5 ? '#3aa0ff' : '#7ff6ff', 0.25 + 0.45 * wave(now, 5000, p));
     });
     ctx.restore();
   }
 
-  window.NexusAmbience = { load, draw, drawOverlay, reduced };
+  window.NexusAmbience = { load, draw, drawOverlay, reduced, fps: (map) => (map.fx && !reduced() ? FPS : 0) };
 })();
