@@ -2659,6 +2659,7 @@
       const bk = this.map.imageScale || 1; // (v1.22) un fondo con más resolución que el mapa
       ctx.drawImage(this.bg, this.camX * bk, this.camY * bk, (width / VIEW_SCALE) * bk, (height / VIEW_SCALE) * bk, 0, 0, width, height);
       const N = this.map.fx ? window.NexusAmbience : null, core = N && nexusCore(); // (v1.22) el Nexo Digital
+      if (window.MapIdle) window.MapIdle.draw(ctx, this.map, this.bg, now, view, light); // (v1.22.2) viento, agua y nubes
       if (N) N.drawOverlay(ctx, this.map, view);
       const home = this.isMainFarm(); // (v1.20) la DigiFarm: sus cascadas, bandera y ventanas
       if (home) A.draw(ctx, now, view); // (v1.17) bandera y cascadas: sólo existen en la granja
